@@ -10,6 +10,7 @@ import { User } from '../models/User.js';
 import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
 import { MAX_FILE_SIZE_BYTES } from '../config/constants.js';
+import { logger } from '../utils/logger.js';
 
 const router = Router();
 
@@ -31,15 +32,10 @@ router.get('/stats', async (req, res) => {
   try {
     const isDbOk = getDbStatus();
     if (!isDbOk) {
-      return res.status(200).json({
-        success: true,
-        data: {
-          usersCount: 0,
-          conversationsCount: 0,
-          messagesCount: 0,
-          maxUploadMB: Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024)),
-          status: 'connecting',
-        },
+      return res.status(503).json({
+        success: false,
+        status: 'unavailable',
+        message: 'Platform stats are temporarily unavailable',
       });
     }
 
@@ -60,16 +56,12 @@ router.get('/stats', async (req, res) => {
         uptime: Math.floor(process.uptime()),
       },
     });
-  } catch (err) {
-    res.status(200).json({
-      success: true,
-      data: {
-        usersCount: 0,
-        conversationsCount: 0,
-        messagesCount: 0,
-        maxUploadMB: Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024)),
-        status: 'error',
-      },
+  } catch (error) {
+    logger.error(`Failed to fetch platform stats: ${error.message}`);
+    return res.status(503).json({
+      success: false,
+      status: 'unavailable',
+      message: 'Platform stats are temporarily unavailable',
     });
   }
 });
