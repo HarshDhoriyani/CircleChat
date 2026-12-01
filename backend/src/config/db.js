@@ -33,6 +33,7 @@ export const connectDB = async () => {
     isDbConnected = false;
     logger.warn(`⚠️ MongoDB Connection could not be established (${error.message}).`);
     logger.info('💡 Ensure MongoDB is running on mongodb://127.0.0.1:27017 or set MONGODB_URI in backend/.env');
+    throw error;
   }
 };
 
