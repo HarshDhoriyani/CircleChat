@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 dotenv.config({ override: true });
+import mongoose from 'mongoose';
 import { validateEnvironment } from './config/env.js';
 import http from 'http';
 import app from './app.js';
@@ -42,12 +43,24 @@ const startServer = async () => {
 startServer();
 
 // Graceful Shutdown
-const handleGracefulShutdown = (signal) => {
+let isShuttingDown = false;
+
+const handleGracefulShutdown = async (signal) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
   logger.warn(`Received ${signal}. Shutting down gracefully...`);
-  server.close(() => {
-    logger.info('HTTP & Socket.io server closed.');
-    process.exit(0);
-  });
+
+  const results = await Promise.allSettled([io.close(), mongoose.disconnect()]);
+  const failures = results.filter((result) => result.status === 'rejected');
+
+  if (failures.length > 0) {
+    failures.forEach((result) => logger.error(`Shutdown task failed: ${result.reason.message}`));
+    process.exitCode = 1;
+    return;
+  }
+
+  logger.info('HTTP, Socket.io, and MongoDB connections closed.');
 };
 
 process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
