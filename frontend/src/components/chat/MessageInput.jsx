@@ -9,12 +9,32 @@ import { useToast } from '../common/Toast';
 
 const QUICK_EMOJIS = ['👍', '❤️', '🔥', '🚀', '🎉', '💡', '✨', '👏', '😂', '🙏'];
 
+const getDraftStorageKey = (conversationId) => `circlechat_draft_${conversationId}`;
+
+const readDraft = (conversationId) => {
+  try {
+    return sessionStorage.getItem(getDraftStorageKey(conversationId)) || '';
+  } catch (error) {
+    console.warn('Unable to restore message draft:', error);
+    return '';
+  }
+};
+
+const saveDraft = (conversationId, draft) => {
+  try {
+    if (draft) sessionStorage.setItem(getDraftStorageKey(conversationId), draft);
+    else sessionStorage.removeItem(getDraftStorageKey(conversationId));
+  } catch (error) {
+    console.warn('Unable to save message draft:', error);
+  }
+};
+
 export const MessageInput = ({ conversationId, onSendMessage, disabled = false }) => {
   const { emitTypingStart, emitTypingStop } = useSocket();
   const { editingMessage, setEditingMessage, editMessage } = useChat();
   const { addToast } = useToast();
 
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => readDraft(conversationId));
   const [queuedFiles, setQueuedFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -42,7 +62,6 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
 
   // Reset when conversationId changes
   useEffect(() => {
-    setText('');
     setQueuedFiles([]);
     setShowEmojiPicker(false);
     setEditingMessage(null);
@@ -55,6 +74,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
   const handleTextChange = (e) => {
     const val = e.target.value;
     setText(val);
+    if (!editingMessage) saveDraft(conversationId, val);
 
     // Auto-resize textarea
     if (textareaRef.current) {
@@ -118,14 +138,16 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
   };
 
   const insertEmoji = (emoji) => {
-    setText((prev) => prev + emoji);
+    const updatedText = text + emoji;
+    setText(updatedText);
+    if (!editingMessage) saveDraft(conversationId, updatedText);
     setShowEmojiPicker(false);
     textareaRef.current?.focus();
   };
 
   const handleCancelEdit = () => {
     setEditingMessage(null);
-    setText('');
+    setText(readDraft(conversationId));
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -146,7 +168,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
         const res = await editMessage(editingMessage._id, trimmedText);
         if (res?.success) {
           addToast('Message updated', 'success');
-          setText('');
+          setText(readDraft(conversationId));
         } else {
           addToast(res?.error || 'Failed to update message', 'error');
         }
@@ -170,6 +192,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
 
     // Instantly reset input box for fluid 60fps UX
     setText('');
+    saveDraft(conversationId, '');
     setQueuedFiles([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -188,6 +211,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
       } catch (err) {
         addToast(err.message || 'Failed to upload attachments', 'error');
         setText(outgoingText);
+        saveDraft(conversationId, outgoingText);
         setQueuedFiles(outgoingFiles);
         setUploading(false);
         return;
@@ -205,6 +229,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
       addToast(err.message || 'Failed to deliver message', 'error');
       // Restore text if send failed completely
       setText(outgoingText);
+      saveDraft(conversationId, outgoingText);
     }
   };
 

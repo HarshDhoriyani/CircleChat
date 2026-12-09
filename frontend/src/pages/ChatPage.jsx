@@ -288,6 +288,7 @@ export const ChatPage = () => {
               />
 
               <MessageInput
+                key={activeConversation._id}
                 conversationId={activeConversation._id}
                 onSendMessage={sendMessage}
               />
