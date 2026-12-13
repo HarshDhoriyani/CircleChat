@@ -36,3 +36,38 @@ test('generateToken signs the current session and token version', (t) => {
   assert.equal(payload.tokenVersion, 3);
   assert.equal(payload.sessionId, 'session-id');
 });
+
+test('setTokenCookie creates an HttpOnly, JavaScript-inaccessible cookie', (t) => {
+  const previousEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    COOKIE_EXPIRES_DAYS: process.env.COOKIE_EXPIRES_DAYS,
+  };
+  process.env.NODE_ENV = 'production';
+  process.env.COOKIE_EXPIRES_DAYS = '7';
+
+  t.after(() => {
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  let cookieName;
+  let cookieValue;
+  let cookieOptions;
+  const res = {
+    cookie(name, value, options) {
+      cookieName = name;
+      cookieValue = value;
+      cookieOptions = options;
+    },
+  };
+
+  authService.setTokenCookie(res, 'signed-token');
+
+  assert.equal(cookieName, 'token');
+  assert.equal(cookieValue, 'signed-token');
+  assert.equal(cookieOptions.httpOnly, true);
+  assert.equal(cookieOptions.secure, true);
+  assert.equal(cookieOptions.sameSite, 'none');
+});

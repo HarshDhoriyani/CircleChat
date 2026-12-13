@@ -4,24 +4,11 @@ import { authApi } from '../api/authApi';
 export const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    try {
-      const savedUser = localStorage.getItem('aether_user');
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [token, setToken] = useState(() => localStorage.getItem('aether_token') || null);
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
 
-  // Sync token & user to localStorage
-  const saveAuthSession = (userData, tokenString) => {
-    if (tokenString) {
-      localStorage.setItem('aether_token', tokenString);
-      setToken(tokenString);
-    }
+  const saveAuthSession = (userData) => {
     if (userData) {
       localStorage.setItem('aether_user', JSON.stringify(userData));
       setUser(userData);
@@ -30,21 +17,12 @@ export const AuthProvider = ({ children }) => {
   };
 
   const clearAuthSession = () => {
-    localStorage.removeItem('aether_token');
     localStorage.removeItem('aether_user');
-    setToken(null);
     setUser(null);
   };
 
   // Verify auth session on initial load
   const checkAuth = useCallback(async () => {
-    const storedToken = localStorage.getItem('aether_token');
-    if (!storedToken) {
-      clearAuthSession();
-      setLoading(false);
-      return;
-    }
-
     try {
       const res = await authApi.getMe();
       if (res?.data?.user) {
@@ -65,13 +43,19 @@ export const AuthProvider = ({ children }) => {
     checkAuth();
   }, [checkAuth]);
 
+  useEffect(() => {
+    const handleUnauthorized = () => clearAuthSession();
+    window.addEventListener('circlechat:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('circlechat:unauthorized', handleUnauthorized);
+  }, []);
+
   // Login handler
   const login = async ({ email, password }) => {
     setAuthError(null);
     try {
       const res = await authApi.login({ email, password });
-      const { user: loggedInUser, token: authToken } = res.data;
-      saveAuthSession(loggedInUser, authToken);
+      const { user: loggedInUser } = res.data;
+      saveAuthSession(loggedInUser);
       return { success: true, user: loggedInUser };
     } catch (err) {
       const errMsg = err.message || 'Login failed. Please check your credentials.';
@@ -85,8 +69,8 @@ export const AuthProvider = ({ children }) => {
     setAuthError(null);
     try {
       const res = await authApi.register(payload);
-      const { user: registeredUser, token: authToken } = res.data;
-      saveAuthSession(registeredUser, authToken);
+      const { user: registeredUser } = res.data;
+      saveAuthSession(registeredUser);
       return { success: true, user: registeredUser };
     } catch (err) {
       const errMsg = err.message || 'Registration failed. Please try again.';
@@ -126,10 +110,9 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
-        token,
         loading,
         authError,
-        isAuthenticated: !!user && !!token,
+        isAuthenticated: !!user,
         login,
         register,
         logout,

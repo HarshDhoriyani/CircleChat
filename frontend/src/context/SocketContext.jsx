@@ -8,14 +8,14 @@ export const SocketContext = createContext(null);
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
 
 export const SocketProvider = ({ children }) => {
-  const { token, user, clearAuthSession } = useAuth();
+  const { user, clearAuthSession } = useAuth();
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState(new Set());
   const socketRef = useRef(null);
 
   useEffect(() => {
-    if (!token || !user) {
+    if (!user) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -26,11 +26,9 @@ export const SocketProvider = ({ children }) => {
       return;
     }
 
-    // Initialize socket connection with JWT authorization handshake
+    // Authenticate the Socket.IO handshake using the HttpOnly cookie.
     const newSocket = io(SOCKET_URL, {
-      auth: {
-        token: `Bearer ${token}`,
-      },
+      withCredentials: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
       transports: ['websocket', 'polling'],
@@ -102,7 +100,7 @@ export const SocketProvider = ({ children }) => {
       newSocket.disconnect();
       socketRef.current = null;
     };
-  }, [token, user, clearAuthSession]);
+  }, [user, clearAuthSession]);
 
   // Emitters
   const joinConversation = useCallback((conversationId) => {

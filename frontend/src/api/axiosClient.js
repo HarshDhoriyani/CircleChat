@@ -10,18 +10,6 @@ export const axiosClient = axios.create({
   },
 });
 
-// Request interceptor: Attach JWT token if available
-axiosClient.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('aether_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
 // Response interceptor: Unwrap standard API response envelope & handle auth expirations
 axiosClient.interceptors.response.use(
   (response) => {
@@ -36,12 +24,7 @@ axiosClient.interceptors.response.use(
       'An unexpected network error occurred';
 
     if (error.response?.status === 401) {
-      // If token expired or session terminated on another device/IP, purge local storage
-      const currentToken = localStorage.getItem('aether_token');
-      if (currentToken) {
-        localStorage.removeItem('aether_token');
-        localStorage.removeItem('aether_user');
-      }
+      window.dispatchEvent(new CustomEvent('circlechat:unauthorized'));
     }
 
     return Promise.reject(new Error(message));

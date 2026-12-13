@@ -58,7 +58,7 @@ export const register = asyncHandler(async (req, res) => {
 
   return ApiResponse.created(
     res,
-    { user, token },
+    { user },
     'User registered successfully'
   );
 });
@@ -92,7 +92,7 @@ export const login = asyncHandler(async (req, res) => {
 
   return ApiResponse.success(
     res,
-    { user, token },
+    { user },
     'Logged in successfully'
   );
 });
