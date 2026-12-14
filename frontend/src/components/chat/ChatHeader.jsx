@@ -19,6 +19,7 @@ export const ChatHeader = ({
   currentMatchIndex = 0,
   onNextMatch,
   onPrevMatch,
+  unreadMessageIds,
 }) => {
   const { user: currentUser } = useAuth();
   const { isUserOnline } = useSocket();
@@ -241,6 +242,7 @@ export const ChatHeader = ({
         isOpen={isCatchMeUpOpen}
         onClose={() => setIsCatchMeUpOpen(false)}
         conversation={conversation}
+        unreadMessageIds={unreadMessageIds}
       />
 
       {/* Group Info Modal */}

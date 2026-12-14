@@ -5,7 +5,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const catchMeUp = asyncHandler(async (req, res) => {
   const conversationId = req.params.id || req.body.conversationId;
-  const { unreadOnly, messageLimit } = req.body || {};
+  const { unreadOnly, unreadMessageIds, messageLimit } = req.body || {};
 
   if (!conversationId) {
     throw ApiError.badRequest('Please provide a conversationId to summarize');
@@ -16,6 +16,7 @@ export const catchMeUp = asyncHandler(async (req, res) => {
     req.user._id,
     {
       unreadOnly: Boolean(unreadOnly),
+      unreadMessageIds,
       messageLimit: messageLimit || 40,
     }
   );

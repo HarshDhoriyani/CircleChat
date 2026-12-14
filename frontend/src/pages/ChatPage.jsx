@@ -30,6 +30,7 @@ export const ChatPage = () => {
     selectConversation,
     selectConversationById,
     messages,
+    unreadMessageIds,
     loadingMessages,
     sendMessage,
     typingUsers,
@@ -269,6 +270,7 @@ export const ChatPage = () => {
             <>
               <ChatHeader
                 conversation={activeConversation}
+                unreadMessageIds={unreadMessageIds}
                 onBack={() => handleSelectConversation(null)}
                 searchQuery={inChatSearchQuery}
                 onSearchChange={setInChatSearchQuery}

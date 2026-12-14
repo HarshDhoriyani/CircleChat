@@ -6,14 +6,14 @@ import { aiApi } from '../../api/aiApi';
 import { useToast } from '../common/Toast';
 import { useSoundEffects } from '../../hooks/useSoundEffects';
 
-export const CatchMeUpModal = ({ isOpen, onClose, conversation }) => {
+export const CatchMeUpModal = ({ isOpen, onClose, conversation, unreadMessageIds }) => {
   const { addToast } = useToast();
   const { playSound } = useSoundEffects();
 
   const [loading, setLoading] = useState(false);
   const [summaryData, setSummaryData] = useState(null);
   const [error, setError] = useState(null);
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(true);
   const [copied, setCopied] = useState(false);
   const [checkedActions, setCheckedActions] = useState({});
 
@@ -26,6 +26,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation }) => {
       try {
         const res = await aiApi.getCatchMeUpSummary(conversation._id, {
           unreadOnly: onlyUnread,
+          unreadMessageIds: onlyUnread ? unreadMessageIds : undefined,
           messageLimit: 50,
         });
 
@@ -42,7 +43,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation }) => {
         setLoading(false);
       }
     },
-    [conversation?._id, unreadOnly, playSound]
+    [conversation?._id, unreadMessageIds, unreadOnly, playSound]
   );
 
   useEffect(() => {
@@ -109,10 +110,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation }) => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setUnreadOnly(false);
-                fetchSummary(false);
-              }}
+              onClick={() => setUnreadOnly(false)}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 !unreadOnly
                   ? 'bg-brand-100 dark:bg-brand-600/30 text-brand-700 dark:text-brand-300 border border-brand-300 dark:border-brand-500/40'
@@ -123,10 +121,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation }) => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setUnreadOnly(true);
-                fetchSummary(true);
-              }}
+              onClick={() => setUnreadOnly(true)}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 unreadOnly
                   ? 'bg-brand-100 dark:bg-brand-600/30 text-brand-700 dark:text-brand-300 border border-brand-300 dark:border-brand-500/40'

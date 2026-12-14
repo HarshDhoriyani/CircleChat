@@ -4,10 +4,14 @@ export const aiApi = {
   /**
    * Generates structured Catch Me Up summary for a conversation
    */
-  getCatchMeUpSummary: (conversationId, { unreadOnly = false, messageLimit = 40 } = {}) =>
+  getCatchMeUpSummary: (
+    conversationId,
+    { unreadOnly = false, unreadMessageIds, messageLimit = 40 } = {}
+  ) =>
     axiosClient.post('/ai/catch-me-up', {
       conversationId,
       unreadOnly,
+      unreadMessageIds,
       messageLimit,
     }),
 

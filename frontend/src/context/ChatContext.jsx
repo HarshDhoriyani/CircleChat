@@ -18,6 +18,7 @@ export const ChatProvider = ({ children }) => {
   const [conversations, setConversations] = useState([]);
   const [activeConversation, setActiveConversation] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [unreadMessageIdsByConversation, setUnreadMessageIdsByConversation] = useState({});
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [typingUsers, setTypingUsers] = useState({}); // { [conversationId]: [user1, user2] }
@@ -84,6 +85,7 @@ export const ChatProvider = ({ children }) => {
       setConversations([]);
       setActiveConversation(null);
       setMessages([]);
+      setUnreadMessageIdsByConversation({});
       setEditingMessage(null);
     }
   }, [user, fetchConversations]);
@@ -155,6 +157,23 @@ export const ChatProvider = ({ children }) => {
       const msgs = res.data?.messages || [];
       setMessages(msgs);
 
+      const currentUserId = user?._id?.toString();
+      const unreadMessageIds = msgs
+        .filter((message) => {
+          const senderId = (message.sender?._id || message.sender)?.toString();
+          const readBy = (message.readBy || []).map((reader) =>
+            (reader?._id || reader)?.toString()
+          );
+          return senderId !== currentUserId && !readBy.includes(currentUserId);
+        })
+        .map((message) => message._id)
+        .filter(Boolean);
+
+      setUnreadMessageIdsByConversation((prev) => ({
+        ...prev,
+        [convId]: unreadMessageIds.length ? unreadMessageIds : prev[convId] || [],
+      }));
+
       // Mark as read in API and emit
       messageApi.markAsRead(convId).catch(() => {});
       emitMarkAsRead(convId);
@@ -168,7 +187,7 @@ export const ChatProvider = ({ children }) => {
     } finally {
       setLoadingMessages(false);
     }
-  }, [emitMarkAsRead]);
+  }, [emitMarkAsRead, user?._id]);
 
   // 3. Select active conversation
   const selectConversation = useCallback(
@@ -180,6 +199,7 @@ export const ChatProvider = ({ children }) => {
         }
         setActiveConversation(null);
         setMessages([]);
+        setUnreadMessageIdsByConversation({});
         return;
       }
 
@@ -189,6 +209,11 @@ export const ChatProvider = ({ children }) => {
         leaveConversation(activeConversationRef.current._id);
       }
 
+      setUnreadMessageIdsByConversation((prev) => {
+        const next = { ...prev };
+        delete next[conv._id];
+        return next;
+      });
       setActiveConversation(conv);
       joinConversation(conv._id);
       fetchMessages(conv._id);
@@ -889,6 +914,7 @@ export const ChatProvider = ({ children }) => {
         conversations,
         activeConversation,
         messages,
+        unreadMessageIds: unreadMessageIdsByConversation[activeConversation?._id],
         loadingConversations,
         loadingMessages,
         typingUsers,

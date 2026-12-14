@@ -3,12 +3,41 @@ import { Message } from '../models/Message.js';
 import { Conversation } from '../models/Conversation.js';
 import { ApiError } from '../utils/apiError.js';
 import { logger } from '../utils/logger.js';
+import mongoose from 'mongoose';
+
+export const buildCatchMeUpMessageQuery = (
+  conversationId,
+  userId,
+  { unreadOnly = false, unreadMessageIds } = {}
+) => {
+  const query = {
+    conversationId,
+    deletedFor: { $ne: userId },
+  };
+
+  if (unreadOnly) {
+    if (Array.isArray(unreadMessageIds)) {
+      if (unreadMessageIds.length > 60 || unreadMessageIds.some((id) => !mongoose.isValidObjectId(id))) {
+        throw ApiError.badRequest('Unread message IDs must be valid and limited to 60 messages');
+      }
+      query._id = { $in: unreadMessageIds };
+    } else {
+      query.readBy = { $ne: userId };
+    }
+  }
+
+  return query;
+};
 
 export const aiService = {
   /**
    * Generates a structured Catch Me Up summary from conversation history
    */
-  async generateCatchMeUpSummary(conversationId, userId, { unreadOnly = false, messageLimit = 50 }) {
+  async generateCatchMeUpSummary(
+    conversationId,
+    userId,
+    { unreadOnly = false, unreadMessageIds, messageLimit = 50 }
+  ) {
     // 1. Verify user membership in the conversation
     const conv = await Conversation.findOne({
       _id: conversationId,
@@ -20,10 +49,10 @@ export const aiService = {
     }
 
     // 2. Fetch relevant message history
-    const query = { conversationId };
-    if (unreadOnly) {
-      query.readBy = { $ne: userId };
-    }
+    const query = buildCatchMeUpMessageQuery(conversationId, userId, {
+      unreadOnly,
+      unreadMessageIds,
+    });
 
     const limit = Math.min(60, Math.max(5, parseInt(messageLimit, 10) || 40));
 
@@ -34,7 +63,9 @@ export const aiService = {
 
     if (!messages || messages.length === 0) {
       return {
-        summary: 'No recent messages to summarize in this conversation.',
+        summary: unreadOnly
+          ? 'No unread messages to summarize in this conversation.'
+          : 'No recent messages to summarize in this conversation.',
         decisions: [],
         actionItems: [],
         deadlines: [],
