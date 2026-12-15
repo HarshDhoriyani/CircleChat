@@ -15,6 +15,8 @@ export const conversationApi = {
     axiosClient.delete(`/conversations/group/${id}/members/${memberId}`),
   leaveGroup: (id) =>
     axiosClient.post(`/conversations/group/${id}/leave`),
+  updateNotificationSettings: (id, muted) =>
+    axiosClient.patch(`/conversations/${id}/notifications`, { muted }),
 };
 
 export default conversationApi;

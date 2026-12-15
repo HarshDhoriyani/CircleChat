@@ -3,6 +3,7 @@ import { Send, Paperclip, Smile, Loader2, Edit3, X, Check } from 'lucide-react';
 import { FileUploadPreview } from './FileUploadPreview';
 import { useSocket } from '../../hooks/useSocket';
 import { useChat } from '../../hooks/useChat';
+import { useAuth } from '../../hooks/useAuth';
 import { uploadApi } from '../../api/uploadApi';
 import { ACCEPTED_FILE_TYPES } from '../../utils/fileUtils';
 import { useToast } from '../common/Toast';
@@ -31,7 +32,8 @@ const saveDraft = (conversationId, draft) => {
 
 export const MessageInput = ({ conversationId, onSendMessage, disabled = false }) => {
   const { emitTypingStart, emitTypingStop } = useSocket();
-  const { editingMessage, setEditingMessage, editMessage } = useChat();
+  const { activeConversation, editingMessage, setEditingMessage, editMessage } = useChat();
+  const { user } = useAuth();
   const { addToast } = useToast();
 
   const [text, setText] = useState(() => readDraft(conversationId));
@@ -40,10 +42,12 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
   const [savingEdit, setSavingEdit] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState(null);
 
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const mentionRangeRef = useRef(null);
 
   // Synchronize when entering editing mode
   useEffect(() => {
@@ -76,6 +80,20 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
     setText(val);
     if (!editingMessage) saveDraft(conversationId, val);
 
+    const cursor = e.target.selectionStart;
+    const mentionMatch = val.slice(0, cursor).match(/(?:^|[\s([{])@([a-zA-Z0-9_]*)$/);
+    if (mentionMatch) {
+      const query = mentionMatch[1].toLowerCase();
+      mentionRangeRef.current = {
+        start: cursor - query.length - 1,
+        end: cursor,
+      };
+      setMentionQuery(query);
+    } else {
+      mentionRangeRef.current = null;
+      setMentionQuery(null);
+    }
+
     // Auto-resize textarea
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -98,6 +116,36 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
         emitTypingStop(conversationId);
       }, 2000);
     }
+  };
+
+  const mentionCandidates = mentionQuery === null
+    ? []
+    : (activeConversation?.participants || [])
+        .filter((participant) => {
+          if (!participant || typeof participant !== 'object' || !participant.username) return false;
+          if (String(participant._id) === String(user?._id)) return false;
+          return (
+            participant.username.toLowerCase().includes(mentionQuery) ||
+            participant.name?.toLowerCase().includes(mentionQuery)
+          );
+        })
+        .slice(0, 6);
+
+  const insertMention = (participant) => {
+    const range = mentionRangeRef.current;
+    if (!range) return;
+
+    const mention = `@${participant.username} `;
+    const updatedText = `${text.slice(0, range.start)}${mention}${text.slice(range.end)}`;
+    const cursor = range.start + mention.length;
+    setText(updatedText);
+    saveDraft(conversationId, updatedText);
+    setMentionQuery(null);
+    mentionRangeRef.current = null;
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(cursor, cursor);
+    });
   };
 
   // Handle File Selection
@@ -287,6 +335,27 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
               className="p-1.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-lg transition-transform hover:scale-125"
             >
               {emoji}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mentionCandidates.length > 0 && !editingMessage && (
+        <div className="absolute bottom-full left-4 sm:left-6 mb-2 w-64 overflow-hidden rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-dark-100 shadow-xl z-30">
+          {mentionCandidates.map((participant) => (
+            <button
+              key={participant._id}
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => insertMention(participant)}
+              className="w-full px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-white/5"
+            >
+              <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">
+                {participant.name}
+              </span>
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                @{participant.username}
+              </span>
             </button>
           ))}
         </div>

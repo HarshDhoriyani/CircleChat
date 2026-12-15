@@ -182,6 +182,15 @@ export const ConversationItem = ({
           </div>
 
           {unreadCount > 0 && <Badge count={unreadCount} />}
+          {(conversation.unreadMentionCount || 0) > 0 && (
+            <span
+              className="min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center"
+              title={`${conversation.unreadMentionCount} unread mention${conversation.unreadMentionCount === 1 ? '' : 's'}`}
+              aria-label={`${conversation.unreadMentionCount} unread mention${conversation.unreadMentionCount === 1 ? '' : 's'}`}
+            >
+              @
+            </span>
+          )}
         </div>
       </div>
     </div>

@@ -125,7 +125,7 @@ export const getMe = asyncHandler(async (req, res) => {
 });
 
 export const updateProfile = asyncHandler(async (req, res) => {
-  const { name, customStatus, avatar, status } = req.body;
+  const { name, customStatus, avatar, status, notificationPreferences } = req.body;
   const updates = {};
 
   if (name) updates.name = name.trim();
@@ -136,6 +136,29 @@ export const updateProfile = asyncHandler(async (req, res) => {
     if (['online', 'away', 'busy'].includes(status)) {
       updates.presencePreference = status;
     }
+  }
+
+  if (notificationPreferences !== undefined) {
+    const { enabled, mentionsEnabled, quietHours } = notificationPreferences || {};
+    if (
+      typeof enabled !== 'boolean' ||
+      typeof mentionsEnabled !== 'boolean' ||
+      typeof quietHours?.enabled !== 'boolean' ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(quietHours?.start || '') ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(quietHours?.end || '')
+    ) {
+      throw ApiError.badRequest('Invalid notification preferences');
+    }
+
+    updates.notificationPreferences = {
+      enabled,
+      mentionsEnabled,
+      quietHours: {
+        enabled: quietHours.enabled,
+        start: quietHours.start,
+        end: quietHours.end,
+      },
+    };
   }
 
   const user = await User.findByIdAndUpdate(req.user._id, updates, {

@@ -54,6 +54,32 @@ const userSchema = new mongoose.Schema(
       maxlength: [100, 'Custom status cannot exceed 100 characters'],
       default: '',
     },
+    notificationPreferences: {
+      enabled: {
+        type: Boolean,
+        default: true,
+      },
+      mentionsEnabled: {
+        type: Boolean,
+        default: true,
+      },
+      quietHours: {
+        enabled: {
+          type: Boolean,
+          default: false,
+        },
+        start: {
+          type: String,
+          default: '22:00',
+          match: /^([01]\d|2[0-3]):[0-5]\d$/,
+        },
+        end: {
+          type: String,
+          default: '08:00',
+          match: /^([01]\d|2[0-3]):[0-5]\d$/,
+        },
+      },
+    },
     lastSeen: {
       type: Date,
       default: Date.now,

@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../hooks/useSocket';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { SOCKET_EVENTS } from '../utils/constants';
+import { shouldNotifyForMessage, shouldPlayMessageSound } from '../utils/notificationUtils';
 
 export const ChatContext = createContext(null);
 
@@ -26,9 +27,13 @@ export const ChatProvider = ({ children }) => {
   const [editingMessage, setEditingMessage] = useState(null);
 
   const activeConversationRef = useRef(activeConversation);
+  const conversationsRef = useRef(conversations);
   useEffect(() => {
     activeConversationRef.current = activeConversation;
   }, [activeConversation]);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   // 1. Fetch conversations list (defaults to background silent fetch without flickering skeletons)
   const fetchConversations = useCallback(async (showLoading = false) => {
@@ -180,7 +185,9 @@ export const ChatProvider = ({ children }) => {
 
       // Reset unread count locally
       setConversations((prev) =>
-        prev.map((c) => (c._id === convId ? { ...c, unreadCount: 0 } : c))
+        prev.map((c) =>
+          c._id === convId ? { ...c, unreadCount: 0, unreadMentionCount: 0 } : c
+        )
       );
     } catch (err) {
       console.warn('Failed to load messages:', err.message);
@@ -257,13 +264,6 @@ export const ChatProvider = ({ children }) => {
 
   const [incomingNotifications, setIncomingNotifications] = useState([]);
 
-  // Auto request browser notification permission
-  useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
-    }
-  }, []);
-
   const dismissNotification = useCallback((id) => {
     setIncomingNotifications((prev) => prev.filter((n) => n.id !== id));
   }, []);
@@ -315,6 +315,21 @@ export const ChatProvider = ({ children }) => {
     const handleReceiveMessage = ({ conversationId, message, conversation }) => {
       const isCurrentChat = activeConversationRef.current?._id === conversationId;
       const isFromMe = (message.sender?._id || message.sender) === user._id;
+      const currentUserId = user._id?.toString();
+      const isMentioned = (message.mentions || []).some(
+        (mentionedUser) => (mentionedUser?._id || mentionedUser)?.toString() === currentUserId
+      );
+      const notificationPreferences = user.notificationPreferences || {};
+      const conversationIsMuted = conversationsRef.current.find(
+        (item) => item._id === conversationId
+      )?.muted;
+      const shouldNotify = shouldNotifyForMessage({
+        isCurrentChat,
+        isFromMe,
+        isMuted: conversationIsMuted,
+        isMentioned,
+        preferences: notificationPreferences,
+      });
 
       if (isCurrentChat) {
         setMessages((prev) => {
@@ -345,12 +360,21 @@ export const ChatProvider = ({ children }) => {
         });
 
         if (!isFromMe) {
-          playSound('receive');
+          if (
+            shouldPlayMessageSound({
+              isFromMe,
+              isMuted: conversationIsMuted,
+              isMentioned,
+              preferences: notificationPreferences,
+            })
+          ) {
+            playSound('receive');
+          }
           messageApi.markAsRead(conversationId).catch(() => {});
           emitMarkAsRead(conversationId);
         }
       } else {
-        if (!isFromMe) {
+        if (shouldNotify) {
           playSound('notification');
 
           // Add popup toast notification
@@ -374,8 +398,9 @@ export const ChatProvider = ({ children }) => {
             try {
               new Notification(message.sender?.name || 'New Message', {
                 body:
-                  message.text ||
-                  (message.attachments?.length ? 'Sent an attachment' : 'Sent a message'),
+                  (isMentioned ? 'Mentioned you: ' : '') +
+                  (message.text ||
+                    (message.attachments?.length ? 'Sent an attachment' : 'Sent a message')),
                 icon: message.sender?.avatar || undefined,
               });
             } catch {}
@@ -397,6 +422,10 @@ export const ChatProvider = ({ children }) => {
           lastMessage: message,
           updatedAt: message.createdAt || new Date().toISOString(),
           unreadCount: isCurrentChat || isFromMe ? 0 : (conv.unreadCount || 0) + 1,
+          unreadMentionCount:
+            isCurrentChat || isFromMe || !isMentioned
+              ? conv.unreadMentionCount || 0
+              : (conv.unreadMentionCount || 0) + 1,
         };
 
         const list = [...prev];
@@ -629,6 +658,22 @@ export const ChatProvider = ({ children }) => {
       socket.off(SOCKET_EVENTS.USER_STATUS_CHANGE, handleUserStatusChange);
     };
   }, [socket, user, emitMarkAsRead, fetchConversations, fetchMessages, playSound]);
+
+  const updateConversationMute = useCallback(async (conversationId, muted) => {
+    const result = await conversationApi.updateNotificationSettings(conversationId, muted);
+    const isMuted = result.data?.muted ?? muted;
+
+    setConversations((prev) =>
+      prev.map((conversation) =>
+        conversation._id === conversationId ? { ...conversation, muted: isMuted } : conversation
+      )
+    );
+    setActiveConversation((prev) =>
+      prev?._id === conversationId ? { ...prev, muted: isMuted } : prev
+    );
+
+    return isMuted;
+  }, []);
 
   // 5. Send message action (Optimistic UI with rock-solid deduplication)
   const sendMessage = async ({ text, attachments = [] }) => {
@@ -915,6 +960,7 @@ export const ChatProvider = ({ children }) => {
         activeConversation,
         messages,
         unreadMessageIds: unreadMessageIdsByConversation[activeConversation?._id],
+        updateConversationMute,
         loadingConversations,
         loadingMessages,
         typingUsers,

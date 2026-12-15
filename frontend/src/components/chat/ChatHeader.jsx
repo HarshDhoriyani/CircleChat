@@ -1,5 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Sparkles, Users, Search, X, ChevronUp, ChevronDown, User } from 'lucide-react';
+import {
+  ArrowLeft,
+  Sparkles,
+  Users,
+  Search,
+  X,
+  ChevronUp,
+  ChevronDown,
+  User,
+  Bell,
+  BellOff,
+} from 'lucide-react';
 import { Avatar } from '../common/Avatar';
 import { Button } from '../common/Button';
 import { CatchMeUpModal } from '../modals/CatchMeUpModal';
@@ -9,6 +20,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
 import { formatLastSeen } from '../../utils/dateUtils';
 import { CONVERSATION_TYPES } from '../../utils/constants';
+import { useChat } from '../../hooks/useChat';
+import { useToast } from '../common/Toast';
 
 export const ChatHeader = ({
   conversation,
@@ -23,6 +36,8 @@ export const ChatHeader = ({
 }) => {
   const { user: currentUser } = useAuth();
   const { isUserOnline } = useSocket();
+  const { updateConversationMute } = useChat();
+  const { addToast } = useToast();
 
   const [isCatchMeUpOpen, setIsCatchMeUpOpen] = useState(false);
   const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
@@ -80,6 +95,15 @@ export const ChatHeader = ({
     } else if (e.key === 'Escape') {
       onSearchChange?.('');
       setShowSearchInput(false);
+    }
+  };
+
+  const handleToggleMute = async () => {
+    try {
+      const muted = await updateConversationMute(conversation._id, !conversation.muted);
+      addToast(muted ? 'Conversation notifications muted' : 'Conversation notifications enabled', 'success');
+    } catch (error) {
+      addToast(error.message || 'Unable to update notification settings', 'error');
     }
   };
 
@@ -185,6 +209,20 @@ export const ChatHeader = ({
 
         {/* Right Side Actions */}
         <div className="flex items-center gap-1.5 flex-shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            className={`p-2 rounded-xl transition-all ${
+              conversation.muted
+                ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
+                : 'text-slate-500 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-300 hover:bg-slate-100 dark:hover:bg-white/5'
+            }`}
+            title={conversation.muted ? 'Unmute conversation' : 'Mute conversation'}
+            aria-label={conversation.muted ? 'Unmute conversation' : 'Mute conversation'}
+          >
+            {conversation.muted ? <BellOff className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+          </button>
+
           {/* In-Chat Search Button */}
           <button
             type="button"

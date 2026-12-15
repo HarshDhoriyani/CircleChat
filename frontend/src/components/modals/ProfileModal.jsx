@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, Check, AlertCircle } from 'lucide-react';
+import { User, Check, AlertCircle, Bell, AtSign, Clock } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
@@ -7,6 +7,21 @@ import { Avatar } from '../common/Avatar';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../common/Toast';
 import { DEFAULT_AVATARS, USER_STATUS } from '../../utils/constants';
+
+const DEFAULT_NOTIFICATION_PREFERENCES = {
+  enabled: true,
+  mentionsEnabled: true,
+  quietHours: { enabled: false, start: '22:00', end: '08:00' },
+};
+
+const getNotificationPreferences = (preferences) => ({
+  ...DEFAULT_NOTIFICATION_PREFERENCES,
+  ...preferences,
+  quietHours: {
+    ...DEFAULT_NOTIFICATION_PREFERENCES.quietHours,
+    ...preferences?.quietHours,
+  },
+});
 
 export const ProfileModal = ({ isOpen, onClose }) => {
   const { user, updateProfile } = useAuth();
@@ -20,6 +35,12 @@ export const ProfileModal = ({ isOpen, onClose }) => {
     (user?.status && user.status !== 'offline' ? user.status : USER_STATUS.ONLINE) ||
     USER_STATUS.ONLINE;
   const [status, setStatus] = useState(initialStatus);
+  const [notificationPreferences, setNotificationPreferences] = useState(() =>
+    getNotificationPreferences(user?.notificationPreferences)
+  );
+  const [notificationPermission, setNotificationPermission] = useState(
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -34,6 +55,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
         (user.status && user.status !== 'offline' ? user.status : USER_STATUS.ONLINE) ||
         USER_STATUS.ONLINE
       );
+      setNotificationPreferences(getNotificationPreferences(user.notificationPreferences));
       setError('');
     }
   }, [isOpen, user]);
@@ -54,6 +76,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
         customStatus: customStatus.trim(),
         avatar,
         status,
+        notificationPreferences,
       });
 
       if (res.success) {
@@ -67,6 +90,29 @@ export const ProfileModal = ({ isOpen, onClose }) => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const requestNotificationPermission = async () => {
+    if (typeof Notification === 'undefined') {
+      setNotificationPermission('unsupported');
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission === 'granted') {
+        addToast('Browser notifications enabled', 'success');
+      }
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to request browser notification permission');
+    }
+  };
+
+  const updateQuietHours = (updates) => {
+    setNotificationPreferences((previous) => ({
+      ...previous,
+      quietHours: { ...previous.quietHours, ...updates },
+    }));
   };
 
   return (
@@ -145,6 +191,92 @@ export const ProfileModal = ({ isOpen, onClose }) => {
             ))}
           </div>
         </div>
+
+        <section className="space-y-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-dark-200/50 p-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Bell className="h-4 w-4" />
+            <span>Notifications</span>
+          </div>
+          <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={notificationPreferences.enabled}
+              onChange={(event) =>
+                setNotificationPreferences((previous) => ({
+                  ...previous,
+                  enabled: event.target.checked,
+                }))
+              }
+            />
+            <span>Notify me about messages outside the open conversation</span>
+          </label>
+          <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={notificationPreferences.mentionsEnabled}
+              onChange={(event) =>
+                setNotificationPreferences((previous) => ({
+                  ...previous,
+                  mentionsEnabled: event.target.checked,
+                }))
+              }
+            />
+            <span className="flex items-center gap-1">
+              <AtSign className="h-3.5 w-3.5" />
+              Allow mention notifications when message notifications are off
+            </span>
+          </label>
+
+          <div className="space-y-2 border-t border-slate-200 dark:border-white/10 pt-3">
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={notificationPreferences.quietHours.enabled}
+                onChange={(event) => updateQuietHours({ enabled: event.target.checked })}
+              />
+              <Clock className="h-3.5 w-3.5" />
+              Enable quiet hours (local time)
+            </label>
+            {notificationPreferences.quietHours.enabled && (
+              <div className="flex items-center gap-3 pl-6">
+                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  From
+                  <input
+                    type="time"
+                    value={notificationPreferences.quietHours.start}
+                    onChange={(event) => updateQuietHours({ start: event.target.value })}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-dark-100 px-2 py-1 text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  To
+                  <input
+                    type="time"
+                    value={notificationPreferences.quietHours.end}
+                    onChange={(event) => updateQuietHours({ end: event.target.value })}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-dark-100 px-2 py-1 text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            onClick={requestNotificationPermission}
+            disabled={notificationPermission === 'granted' || notificationPermission === 'unsupported'}
+          >
+            {notificationPermission === 'granted'
+              ? 'Browser notifications enabled'
+              : notificationPermission === 'denied'
+                ? 'Allow notifications in browser settings'
+                : notificationPermission === 'unsupported'
+                  ? 'Browser notifications unavailable'
+                  : 'Enable browser notifications'}
+          </Button>
+        </section>
 
         {/* Avatar Selection */}
         <div>

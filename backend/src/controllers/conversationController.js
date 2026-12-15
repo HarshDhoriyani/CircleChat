@@ -15,6 +15,16 @@ export const getConversationById = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, { conversation }, 'Conversation details retrieved');
 });
 
+export const updateNotificationSettings = asyncHandler(async (req, res) => {
+  const { muted } = req.body;
+  if (typeof muted !== 'boolean') {
+    throw ApiError.badRequest('Please provide a boolean muted value');
+  }
+
+  const settings = await chatService.setConversationMuted(req.params.id, req.user._id, muted);
+  return ApiResponse.success(res, settings, 'Conversation notification settings updated');
+});
+
 export const createDirectConversation = asyncHandler(async (req, res) => {
   const { recipientId } = req.body;
 

@@ -5,6 +5,15 @@ import { User } from '../models/User.js';
 import { ApiError } from '../utils/apiError.js';
 import { CONVERSATION_TYPES, MESSAGE_TYPES } from '../config/constants.js';
 
+export const extractMentionUsernames = (text = '') =>
+  Array.from(
+    new Set(
+      [...text.matchAll(/(?:^|[\s([{])@([a-zA-Z0-9_]{3,30})\b/g)].map((match) =>
+        match[1].toLowerCase()
+      )
+    )
+  );
+
 export const chatService = {
   /**
    * Asserts that a user is a participant of a conversation
@@ -73,6 +82,8 @@ export const chatService = {
     return await Promise.all(
       conversations.map(async (conv) => {
         const convObj = conv.toJSON();
+        delete convObj.mutedBy;
+        delete convObj.unreadMentionCounts;
         const unread = conv.unreadCounts?.get(userId.toString()) || 0;
         const lastMsg = await this.resolveConversationLastMessage(convObj, userId);
 
@@ -80,6 +91,8 @@ export const chatService = {
           ...convObj,
           lastMessage: lastMsg,
           unreadCount: unread,
+          unreadMentionCount: conv.unreadMentionCounts?.get(userId.toString()) || 0,
+          muted: conv.mutedBy?.some((id) => id.toString() === userId.toString()) || false,
         };
       })
     );
@@ -109,6 +122,8 @@ export const chatService = {
     }
 
     const convObj = conv.toJSON();
+    delete convObj.mutedBy;
+    delete convObj.unreadMentionCounts;
     const unread = conv.unreadCounts?.get(userId.toString()) || 0;
     const lastMsg = await this.resolveConversationLastMessage(convObj, userId);
 
@@ -116,6 +131,23 @@ export const chatService = {
       ...convObj,
       lastMessage: lastMsg,
       unreadCount: unread,
+      unreadMentionCount: conv.unreadMentionCounts?.get(userId.toString()) || 0,
+      muted: conv.mutedBy?.some((id) => id.toString() === userId.toString()) || false,
+    };
+  },
+
+  async setConversationMuted(conversationId, userId, muted) {
+    await this.verifyMembership(conversationId, userId);
+
+    const update = muted
+      ? { $addToSet: { mutedBy: userId } }
+      : { $pull: { mutedBy: userId } };
+    const conversation = await Conversation.findByIdAndUpdate(conversationId, update, {
+      new: true,
+    });
+
+    return {
+      muted: (conversation?.mutedBy || []).some((id) => id.toString() === userId.toString()),
     };
   },
 
@@ -255,6 +287,8 @@ export const chatService = {
       conv.participants.push(id);
       if (!conv.unreadCounts) conv.unreadCounts = new Map();
       conv.unreadCounts.set(id.toString(), 0);
+      if (!conv.unreadMentionCounts) conv.unreadMentionCounts = new Map();
+      conv.unreadMentionCounts.set(id.toString(), 0);
     });
 
     // System message
@@ -296,6 +330,10 @@ export const chatService = {
     conv.participants = conv.participants.filter((p) => p.toString() !== memberIdToRemove.toString());
     conv.admins = conv.admins.filter((a) => a.toString() !== memberIdToRemove.toString());
     if (conv.unreadCounts) conv.unreadCounts.delete(memberIdToRemove.toString());
+    if (conv.unreadMentionCounts) conv.unreadMentionCounts.delete(memberIdToRemove.toString());
+    if (conv.mutedBy) {
+      conv.mutedBy = conv.mutedBy.filter((id) => id.toString() !== memberIdToRemove.toString());
+    }
 
     // If creator leaves/is removed, assign next admin or participant as creator
     if (conv.creator?.toString() === memberIdToRemove.toString()) {
@@ -409,10 +447,22 @@ export const chatService = {
     }
 
     const now = new Date();
+    const mentionedUsernames = extractMentionUsernames(text?.trim() || '');
+    const mentionedUsers = mentionedUsernames.length
+      ? await User.find({
+          username: { $in: mentionedUsernames },
+          _id: { $in: conv.participants },
+        }).select('_id')
+      : [];
+    const mentions = mentionedUsers
+      .map((mentionedUser) => mentionedUser._id)
+      .filter((id) => id.toString() !== senderId.toString());
+
     const message = await Message.create({
       conversationId,
       sender: senderId,
       text: text?.trim() || '',
+      mentions,
       attachments: cleanAttachments,
       messageType,
       readBy: [senderId],
@@ -426,12 +476,18 @@ export const chatService = {
     // Update conversation lastMessage & increment unreadCounts for all other participants
     conv.lastMessage = message._id;
     if (!conv.unreadCounts) conv.unreadCounts = new Map();
+    if (!conv.unreadMentionCounts) conv.unreadMentionCounts = new Map();
+    const mentionedUserIds = new Set(mentions.map((id) => id.toString()));
 
     conv.participants.forEach((pId) => {
       const idStr = pId.toString();
       if (idStr !== senderId.toString()) {
         const current = conv.unreadCounts.get(idStr) || 0;
         conv.unreadCounts.set(idStr, current + 1);
+        if (mentionedUserIds.has(idStr)) {
+          const currentMentions = conv.unreadMentionCounts.get(idStr) || 0;
+          conv.unreadMentionCounts.set(idStr, currentMentions + 1);
+        }
       }
     });
 
@@ -449,8 +505,11 @@ export const chatService = {
     // Reset unread count
     if (conv.unreadCounts) {
       conv.unreadCounts.set(userId.toString(), 0);
-      await conv.save();
     }
+    if (conv.unreadMentionCounts) {
+      conv.unreadMentionCounts.set(userId.toString(), 0);
+    }
+    await conv.save();
 
     const now = new Date();
     // Add user to readBy array and readReceipts on all unread messages

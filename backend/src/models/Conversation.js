@@ -43,12 +43,23 @@ const conversationSchema = new mongoose.Schema(
         required: true,
       },
     ],
+    mutedBy: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     lastMessage: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Message',
     },
     // Map of userId string -> unread count integer
     unreadCounts: {
+      type: Map,
+      of: Number,
+      default: {},
+    },
+    unreadMentionCounts: {
       type: Map,
       of: Number,
       default: {},

@@ -21,6 +21,7 @@ router.delete('/group/:id/members/:memberId', conversationController.removeGroup
 router.post('/group/:id/leave', conversationController.leaveGroup);
 
 // Single Conversation Details
+router.patch('/:id/notifications', conversationController.updateNotificationSettings);
 router.get('/:id', conversationController.getConversationById);
 
 // Nested Messages & AI endpoints for a conversation

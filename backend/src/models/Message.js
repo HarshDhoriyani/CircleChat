@@ -62,6 +62,12 @@ const messageSchema = new mongoose.Schema(
       maxlength: [4000, 'Message cannot exceed 4000 characters'],
       default: '',
     },
+    mentions: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     attachments: {
       type: [attachmentSchema],
       default: [],
