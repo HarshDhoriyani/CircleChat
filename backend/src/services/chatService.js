@@ -398,8 +398,14 @@ export const chatService = {
   async getConversationMessages(conversationId, userId, { page = 1, limit = 50 }) {
     await this.verifyMembership(conversationId, userId);
 
-    const skip = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
-    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10)));
+    const parsedPage = Number.parseInt(page, 10);
+    const currentPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const requestedLimit = Number.parseInt(limit, 10);
+    const parsedLimit =
+      Number.isSafeInteger(requestedLimit) && requestedLimit > 0
+        ? Math.min(100, requestedLimit)
+        : 50;
+    const skip = (currentPage - 1) * parsedLimit;
 
     const filter = {
       conversationId,
@@ -420,7 +426,7 @@ export const chatService = {
     return {
       messages,
       totalCount,
-      page: parseInt(page, 10),
+      page: currentPage,
       totalPages: Math.ceil(totalCount / parsedLimit),
     };
   },
