@@ -233,7 +233,7 @@ export const MessageItem = ({
                 onOpenProfile ? 'cursor-pointer hover:underline' : ''
               }`}
             >
-              {senderName}
+              {highlightTextMatches(senderName, searchQuery, false, 'sender')}
             </span>
           )}
 

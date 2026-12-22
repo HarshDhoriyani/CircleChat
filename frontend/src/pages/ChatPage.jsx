@@ -19,6 +19,7 @@ import { useChat } from '../hooks/useChat';
 import { useDebounce } from '../hooks/useDebounce';
 import { UserPlus, Search } from 'lucide-react';
 import { SOCKET_EVENTS } from '../utils/constants';
+import { messageMatchesSearch } from '../utils/messageSearch';
 
 export const ChatPage = () => {
   const { id: routeConvId } = useParams();
@@ -135,15 +136,8 @@ export const ChatPage = () => {
   // Compute matching message IDs in the active conversation
   const matchingMessageIds = useMemo(() => {
     if (!inChatSearchQuery.trim()) return [];
-    const q = inChatSearchQuery.toLowerCase().trim();
     return (messages || [])
-      .filter((m) => {
-        if (m.isSystem) return m.text?.toLowerCase().includes(q);
-        return (
-          m.text?.toLowerCase().includes(q) ||
-          m.attachments?.some((a) => a.name?.toLowerCase().includes(q))
-        );
-      })
+      .filter((message) => messageMatchesSearch(message, inChatSearchQuery))
       .map((m) => m._id || m.tempId);
   }, [messages, inChatSearchQuery]);
 
