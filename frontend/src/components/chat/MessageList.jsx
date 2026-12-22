@@ -193,11 +193,6 @@ export const MessageList = ({
         const isSameSenderAsPrev =
           prevMsg && (prevMsg.sender?._id || prevMsg.sender) === (msg.sender?._id || msg.sender);
 
-        const isMatch =
-          searchQuery.trim() &&
-          (msg.text?.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-            msg.attachments?.some((a) => a.name?.toLowerCase().includes(searchQuery.toLowerCase().trim())));
-
         const isActiveMatch = Boolean(
           activeMatchId && (msg._id === activeMatchId || msg.tempId === activeMatchId)
         );
