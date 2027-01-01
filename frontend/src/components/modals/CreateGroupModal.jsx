@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Users, Search, Check, AlertCircle } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
@@ -8,10 +8,14 @@ import { userApi } from '../../api/userApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
 import { useChat } from '../../hooks/useChat';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 import { DEFAULT_GROUP_AVATARS, SOCKET_EVENTS } from '../../utils/constants';
 
-export const CreateGroupModal = ({ isOpen, onClose }) => {
+export const CreateGroupModal = (props) => (
+  props.isOpen ? <CreateGroupModalContent {...props} /> : null
+);
+
+const CreateGroupModalContent = ({ isOpen, onClose }) => {
   const { user } = useAuth();
   const { socket, isUserOnline } = useSocket();
   const { createGroupChat } = useChat();
@@ -23,45 +27,36 @@ export const CreateGroupModal = ({ isOpen, onClose }) => {
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [users, setUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [loadingUsers, setLoadingUsers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const loadUsers = useCallback(async () => {
-    setLoadingUsers(true);
-    try {
-      const res = await userApi.getAllUsers();
-      const rawUsers = res.data?.users || [];
-      const currentId = user?._id || user?.id;
-      const map = new Map();
-      rawUsers.forEach((u) => {
-        if (!u || !u._id) return;
-        if (currentId && String(u._id) === String(currentId)) return;
-        if (!map.has(String(u._id))) {
-          map.set(String(u._id), u);
-        }
-      });
-      setUsers(Array.from(map.values()));
-    } catch (err) {
-      console.warn('Failed to load user directory:', err.message);
-    } finally {
-      setLoadingUsers(false);
-    }
-  }, [user]);
-
-  // Fetch users directory on modal open
   useEffect(() => {
-    if (!isOpen) {
-      setName('');
-      setDescription('');
-      setSelectedMemberIds([]);
-      setSearchQuery('');
-      setError('');
-      return;
+    let cancelled = false;
+    async function loadUsers() {
+      try {
+        const res = await userApi.getAllUsers();
+        if (cancelled) return;
+        const rawUsers = res.data?.users || [];
+        const currentId = user?._id || user?.id;
+        const map = new Map();
+        rawUsers.forEach((u) => {
+          if (!u || !u._id) return;
+          if (currentId && String(u._id) === String(currentId)) return;
+          if (!map.has(String(u._id))) {
+            map.set(String(u._id), u);
+          }
+        });
+        setUsers(Array.from(map.values()));
+      } catch (err) {
+        console.warn('Failed to load user directory:', err.message);
+      } finally {
+        if (!cancelled) setLoadingUsers(false);
+      }
     }
-
     loadUsers();
-  }, [isOpen, loadUsers]);
+    return () => { cancelled = true; };
+  }, [user]);
 
   // Real-time synchronization when new user registers
   useEffect(() => {

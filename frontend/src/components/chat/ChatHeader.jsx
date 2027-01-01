@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Sparkles,
@@ -21,7 +21,7 @@ import { useSocket } from '../../hooks/useSocket';
 import { formatLastSeen } from '../../utils/dateUtils';
 import { CONVERSATION_TYPES } from '../../utils/constants';
 import { useChat } from '../../hooks/useChat';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 
 export const ChatHeader = ({
   conversation,
@@ -43,14 +43,6 @@ export const ChatHeader = ({
   const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
   const [isUserProfileOpen, setIsUserProfileOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(Boolean(searchQuery.trim()));
-
-  // Reset all modals and search bar whenever the active conversation changes
-  useEffect(() => {
-    setIsCatchMeUpOpen(false);
-    setIsGroupInfoOpen(false);
-    setIsUserProfileOpen(false);
-    setShowSearchInput(false);
-  }, [conversation?._id]);
 
   if (!conversation) return null;
 

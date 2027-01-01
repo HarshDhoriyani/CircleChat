@@ -1,60 +1,56 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckSquare, Calendar, AlertCircle, Copy, Check, RefreshCw, Layers } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { aiApi } from '../../api/aiApi';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 import { useSoundEffects } from '../../hooks/useSoundEffects';
 
-export const CatchMeUpModal = ({ isOpen, onClose, conversation, unreadMessageIds }) => {
+export const CatchMeUpModal = (props) => (
+  props.isOpen ? <CatchMeUpModalContent key={props.conversation?._id} {...props} /> : null
+);
+
+const CatchMeUpModalContent = ({ isOpen, onClose, conversation, unreadMessageIds }) => {
   const { addToast } = useToast();
   const { playSound } = useSoundEffects();
 
-  const [loading, setLoading] = useState(false);
   const [summaryData, setSummaryData] = useState(null);
   const [error, setError] = useState(null);
   const [unreadOnly, setUnreadOnly] = useState(true);
   const [copied, setCopied] = useState(false);
   const [checkedActions, setCheckedActions] = useState({});
 
-  const fetchSummary = useCallback(
-    async (onlyUnread = unreadOnly) => {
-      if (!conversation?._id) return;
-      setLoading(true);
-      setError(null);
+  const [revision, setRevision] = useState(0);
+  const conversationId = conversation?._id;
+  const [resultVersion, setResultVersion] = useState(-1);
+  const loading = revision !== resultVersion;
 
-      try {
-        const res = await aiApi.getCatchMeUpSummary(conversation._id, {
-          unreadOnly: onlyUnread,
-          unreadMessageIds: onlyUnread ? unreadMessageIds : undefined,
-          messageLimit: 50,
-        });
-
-        if (res?.data?.summary) {
-          setSummaryData(res.data.summary);
-          playSound('ai');
-        } else {
-          setError('No summary data returned from AI processor');
-        }
-      } catch (err) {
-        console.error('Catch Me Up error:', err);
-        setError(err.message || 'Failed to synthesize conversation with AI');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [conversation?._id, unreadMessageIds, unreadOnly, playSound]
-  );
+  const refresh = (onlyUnread) => {
+    setUnreadOnly(onlyUnread);
+    setCheckedActions({});
+    setRevision(value => value + 1);
+  };
 
   useEffect(() => {
-    if (isOpen && conversation?._id) {
-      fetchSummary(unreadOnly);
-    } else {
-      setSummaryData(null);
-      setError(null);
-      setCheckedActions({});
-    }
-  }, [isOpen, conversation?._id, unreadOnly, fetchSummary]);
+    if (!conversationId) return;
+    let cancelled = false;
+    aiApi.getCatchMeUpSummary(conversationId, {
+      unreadOnly,
+      unreadMessageIds: unreadOnly ? unreadMessageIds : undefined,
+      messageLimit: 50,
+    }).then(res => {
+      if (cancelled) return;
+      const data = res?.data?.summary;
+      setSummaryData(data);
+      setError(data ? null : 'No summary data returned from AI processor');
+      if (data) playSound('ai');
+    }).catch(err => {
+      if (!cancelled) setError(err.message || 'Failed to synthesize conversation with AI');
+    }).finally(() => {
+      if (!cancelled) setResultVersion(revision);
+    });
+    return () => { cancelled = true; };
+  }, [conversationId, unreadMessageIds, unreadOnly, playSound, revision]);
 
   const handleToggleTask = (taskId) => {
     setCheckedActions((prev) => ({
@@ -110,7 +106,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation, unreadMessageIds
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setUnreadOnly(false)}
+              onClick={() => refresh(false)}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 !unreadOnly
                   ? 'bg-brand-100 dark:bg-brand-600/30 text-brand-700 dark:text-brand-300 border border-brand-300 dark:border-brand-500/40'
@@ -121,7 +117,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation, unreadMessageIds
             </button>
             <button
               type="button"
-              onClick={() => setUnreadOnly(true)}
+              onClick={() => refresh(true)}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 unreadOnly
                   ? 'bg-brand-100 dark:bg-brand-600/30 text-brand-700 dark:text-brand-300 border border-brand-300 dark:border-brand-500/40'
@@ -135,7 +131,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation, unreadMessageIds
           <button
             type="button"
             disabled={loading}
-            onClick={() => fetchSummary(unreadOnly)}
+            onClick={() => refresh(unreadOnly)}
             className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-300 transition-colors p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/5 disabled:opacity-50"
             title="Re-synthesize conversation"
           >
@@ -172,7 +168,7 @@ export const CatchMeUpModal = ({ isOpen, onClose, conversation, unreadMessageIds
               <p className="font-semibold">Unable to synthesize summary</p>
               <p className="text-xs text-rose-500/80 mt-1">{error}</p>
             </div>
-            <Button size="xs" variant="danger" onClick={() => fetchSummary(unreadOnly)}>
+            <Button size="xs" variant="danger" onClick={() => refresh(unreadOnly)}>
               Try Again
             </Button>
           </div>

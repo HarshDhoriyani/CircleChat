@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Info, Edit3, Copy, Trash2, Trash } from 'lucide-react';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 
 export const MessageContextMenu = ({
   x,

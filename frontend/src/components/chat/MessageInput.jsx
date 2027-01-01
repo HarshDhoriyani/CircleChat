@@ -6,7 +6,7 @@ import { useChat } from '../../hooks/useChat';
 import { useAuth } from '../../hooks/useAuth';
 import { uploadApi } from '../../api/uploadApi';
 import { ACCEPTED_FILE_TYPES } from '../../utils/fileUtils';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 
 const QUICK_EMOJIS = ['👍', '❤️', '🔥', '🚀', '🎉', '💡', '✨', '👏', '😂', '🙏'];
 
@@ -36,7 +36,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
   const { user } = useAuth();
   const { addToast } = useToast();
 
-  const [text, setText] = useState(() => readDraft(conversationId));
+  const [text, setText] = useState(() => editingMessage?.text ?? readDraft(conversationId));
   const [queuedFiles, setQueuedFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -49,30 +49,27 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
   const typingTimeoutRef = useRef(null);
   const mentionRangeRef = useRef(null);
 
+  useEffect(() => () => {
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      emitTypingStop(conversationId);
+    }
+  }, [conversationId, emitTypingStop]);
+
   // Synchronize when entering editing mode
   useEffect(() => {
     if (editingMessage) {
-      setText(editingMessage.text || '');
-      setQueuedFiles([]);
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (textareaRef.current) {
           textareaRef.current.focus();
           textareaRef.current.style.height = 'auto';
           textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
         }
       }, 50);
+      return () => clearTimeout(timer);
     }
   }, [editingMessage]);
 
-  // Reset when conversationId changes
-  useEffect(() => {
-    setQueuedFiles([]);
-    setShowEmojiPicker(false);
-    setEditingMessage(null);
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-    }
-  }, [conversationId, setEditingMessage]);
 
   // Handle typing indicator debounced stop
   const handleTextChange = (e) => {
@@ -112,6 +109,7 @@ export const MessageInput = ({ conversationId, onSendMessage, disabled = false }
       }
 
       typingTimeoutRef.current = setTimeout(() => {
+        typingTimeoutRef.current = null;
         setIsTyping(false);
         emitTypingStop(conversationId);
       }, 2000);

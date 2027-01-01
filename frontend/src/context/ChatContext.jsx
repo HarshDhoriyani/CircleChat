@@ -1,4 +1,5 @@
-import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
+import { cursorFor, readHistory, reconcileHistory } from '../utils/history';
+import React, { useLayoutEffect, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { conversationApi } from '../api/conversationApi';
 import { messageApi } from '../api/messageApi';
@@ -8,7 +9,7 @@ import { useSoundEffects } from '../hooks/useSoundEffects';
 import { SOCKET_EVENTS } from '../utils/constants';
 import { shouldNotifyForMessage, shouldPlayMessageSound } from '../utils/notificationUtils';
 
-export const ChatContext = createContext(null);
+import { ChatContext } from '../hooks/useChat';
 
 export const ChatProvider = ({ children }) => {
   const navigate = useNavigate();
@@ -18,17 +19,33 @@ export const ChatProvider = ({ children }) => {
 
   const [conversations, setConversations] = useState([]);
   const [activeConversation, setActiveConversation] = useState(null);
-  const [messages, setMessages] = useState([]);
+  const [storedMessages, setMessages] = useState([]);
+  const messages = React.useMemo(() => storedMessages.map(message =>
+    user && message.sender?._id === user._id
+      ? { ...message, sender: { ...message.sender, name: user.name, avatar: user.avatar, username: user.username } }
+      : message
+  ), [storedMessages, user]);
   const [unreadMessageIdsByConversation, setUnreadMessageIdsByConversation] = useState({});
-  const [loadingConversations, setLoadingConversations] = useState(false);
+  const [loadingConversations, setLoadingConversations] = useState(!!user);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [typingUsers, setTypingUsers] = useState({}); // { [conversationId]: [user1, user2] }
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'direct' | 'group' | 'unread'
   const [editingMessage, setEditingMessage] = useState(null);
 
   const activeConversationRef = useRef(activeConversation);
+  const selection = useRef(0);
+  const historyRequest = useRef(null);
+  const messagesRef = useRef([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
+  useLayoutEffect(() => { messagesRef.current = storedMessages; }, [storedMessages]);
+  useEffect(() => () => {
+    selection.current++;
+    historyRequest.current?.abort();
+  }, []);
   const conversationsRef = useRef(conversations);
-  useEffect(() => {
+  useLayoutEffect(() => {
     activeConversationRef.current = activeConversation;
   }, [activeConversation]);
   useEffect(() => {
@@ -36,13 +53,12 @@ export const ChatProvider = ({ children }) => {
   }, [conversations]);
 
   // 1. Fetch conversations list (defaults to background silent fetch without flickering skeletons)
-  const fetchConversations = useCallback(async (showLoading = false) => {
+  const listVersion = useRef(0);
+  const fetchConversations = useCallback(() => {
     if (!user) return;
-    if (showLoading) {
-      setLoadingConversations(true);
-    }
-    try {
-      const res = await conversationApi.getConversations();
+    const version = ++listVersion.current;
+    return conversationApi.getConversations().then(res => {
+      if (version !== listVersion.current) return;
       const list = res.data?.conversations || [];
       setConversations(list);
 
@@ -51,7 +67,7 @@ export const ChatProvider = ({ children }) => {
         const updated = list.find((c) => c._id === activeConversationRef.current._id);
         if (updated) {
           setActiveConversation((prev) => {
-            if (!prev) return updated;
+            if (prev?._id !== updated._id) return prev;
             const participantsEqual =
               prev.participants?.length === updated.participants?.length &&
               prev.participants?.every((p, idx) => {
@@ -74,93 +90,40 @@ export const ChatProvider = ({ children }) => {
           });
         }
       }
-    } catch (err) {
+    }).catch(err => {
       console.warn('Failed to load conversations:', err.message);
-    } finally {
-      if (showLoading) {
-        setLoadingConversations(false);
-      }
-    }
+    }).finally(() => {
+      if (version === listVersion.current) setLoadingConversations(false);
+    });
   }, [user]);
 
   useEffect(() => {
-    if (user) {
-      fetchConversations(true);
-    } else {
-      setConversations([]);
-      setActiveConversation(null);
-      setMessages([]);
-      setUnreadMessageIdsByConversation({});
-      setEditingMessage(null);
-    }
+    if (user) fetchConversations();
   }, [user, fetchConversations]);
 
-  // Synchronize active conversation and messages when current user updates profile (avatar, name, etc.)
-  useEffect(() => {
-    if (!user?._id) return;
-    const currentId = user._id.toString();
-
-    setConversations((prev) =>
-      prev.map((c) => {
-        if (!c.participants) return c;
-        const hasSelf = c.participants.some((p) => (p._id || p).toString() === currentId);
-        if (!hasSelf) return c;
-        return {
-          ...c,
-          participants: c.participants.map((p) => {
-            const pId = (p._id || p).toString();
-            if (pId === currentId) {
-              return { ...(typeof p === 'object' ? p : {}), ...user };
-            }
-            return p;
-          }),
-        };
-      })
-    );
-
-    setActiveConversation((prev) => {
-      if (!prev || !prev.participants) return prev;
-      const hasSelf = prev.participants.some((p) => (p._id || p).toString() === currentId);
-      if (!hasSelf) return prev;
-      return {
-        ...prev,
-        participants: prev.participants.map((p) => {
-          const pId = (p._id || p).toString();
-          if (pId === currentId) {
-            return { ...(typeof p === 'object' ? p : {}), ...user };
-          }
-          return p;
-        }),
-      };
-    });
-
-    setMessages((prev) =>
-      prev.map((m) => {
-        const senderId = (typeof m.sender === 'object' ? m.sender?._id : m.sender)?.toString();
-        if (senderId === currentId) {
-          return {
-            ...m,
-            sender: {
-              ...(typeof m.sender === 'object' ? m.sender : {}),
-              name: user.name,
-              avatar: user.avatar,
-              username: user.username,
-            },
-          };
-        }
-        return m;
-      })
-    );
-  }, [user]);
-
   // 2. Fetch messages for active conversation
-  const fetchMessages = useCallback(async (convId) => {
-    if (!convId) return;
-    setLoadingMessages(true);
+  const fetchMessages = useCallback(async (convId, prepend = false) => {
+    if (!convId || activeConversationRef.current?._id !== convId) return;
+    if (prepend && historyRequest.current) return;
+    historyRequest.current?.abort();
+    const request = new AbortController();
+    historyRequest.current = request;
+    const snapshot = messagesRef.current;
+    const oldest = cursorFor(snapshot.find(cursorFor));
+    setLoadingMessages(!prepend && !snapshot.length);
+    setLoadingOlder(prepend);
+    setHistoryError(null);
     try {
-      const res = await messageApi.getMessages(convId, { page: 1, limit: 50 });
-      const msgs = res.data?.messages || [];
-      setMessages(msgs);
+      const { messages: msgs, more } = await readHistory(
+        options => messageApi.getMessages(convId, options),
+        prepend ? oldest : undefined,
+        prepend ? undefined : oldest,
+        request.signal
+      );
+      if (request.signal.aborted) return;
+      setMessages(prev => reconcileHistory(prev, snapshot, msgs, prepend));
+      setHasOlder(more);
+      if (prepend) return;
 
       const currentUserId = user?._id?.toString();
       const unreadMessageIds = msgs
@@ -190,27 +153,43 @@ export const ChatProvider = ({ children }) => {
         )
       );
     } catch (err) {
-      console.warn('Failed to load messages:', err.message);
+      if (!request.signal.aborted) {
+        console.warn('Failed to load messages:', err.message);
+        setHistoryError(prepend ? 'older' : 'refresh');
+      }
     } finally {
-      setLoadingMessages(false);
+      if (historyRequest.current === request) {
+        historyRequest.current = null;
+        setLoadingMessages(false);
+        setLoadingOlder(false);
+      }
     }
-  }, [emitMarkAsRead, user?._id]);
+  }, [emitMarkAsRead, user]);
 
   // 3. Select active conversation
   const selectConversation = useCallback(
     (conv) => {
+      selection.current++;
+      if (conv && activeConversationRef.current?._id === conv._id) return;
+      historyRequest.current?.abort();
+      historyRequest.current = null;
+      setTypingUsers({});
+      messagesRef.current = [];
+      setMessages([]);
+      setHasOlder(false);
+      setLoadingOlder(false);
+      setLoadingMessages(false);
+      setHistoryError(null);
       setEditingMessage(null);
       if (!conv) {
         if (activeConversationRef.current) {
           leaveConversation(activeConversationRef.current._id);
         }
+        activeConversationRef.current = null;
         setActiveConversation(null);
-        setMessages([]);
         setUnreadMessageIdsByConversation({});
         return;
       }
-
-      if (activeConversationRef.current?._id === conv._id) return;
 
       if (activeConversationRef.current) {
         leaveConversation(activeConversationRef.current._id);
@@ -221,6 +200,7 @@ export const ChatProvider = ({ children }) => {
         delete next[conv._id];
         return next;
       });
+      activeConversationRef.current = conv;
       setActiveConversation(conv);
       joinConversation(conv._id);
       fetchMessages(conv._id);
@@ -236,14 +216,19 @@ export const ChatProvider = ({ children }) => {
         return;
       }
       const targetId = convId.toString();
-      if (activeConversationRef.current?._id?.toString() === targetId) return;
-
-      const existing = conversations.find((c) => (c._id || c.id)?.toString() === targetId);
+      if (activeConversationRef.current?._id?.toString() === targetId) {
+        selection.current++;
+        return;
+      }
+      const existing = conversationsRef.current.find((c) => (c._id || c.id)?.toString() === targetId);
       if (existing) {
         selectConversation(existing);
       } else {
+        if (activeConversationRef.current) selectConversation(null);
+        const version = ++selection.current;
         try {
           const res = await conversationApi.getConversationById(targetId);
+          if (version !== selection.current) return;
           if (res.data?.conversation) {
             const fetched = res.data.conversation;
             setConversations((prev) => {
@@ -255,11 +240,11 @@ export const ChatProvider = ({ children }) => {
             selectConversation(fetched);
           }
         } catch {
-          selectConversation(null);
+          if (version === selection.current) selectConversation(null);
         }
       }
     },
-    [conversations, selectConversation]
+    [selectConversation]
   );
 
   const [incomingNotifications, setIncomingNotifications] = useState([]);
@@ -283,34 +268,23 @@ export const ChatProvider = ({ children }) => {
           return nId !== targetId;
         })
       );
-
-      const existing = conversations.find((c) => (c._id || c.id)?.toString() === targetId);
-      if (existing) {
-        selectConversation(existing);
-      } else {
-        try {
-          const res = await conversationApi.getConversationById(targetId);
-          if (res.data?.conversation) {
-            const fetched = res.data.conversation;
-            setConversations((prev) => {
-              if (prev.some((c) => (c._id || c.id)?.toString() === targetId)) {
-                return prev;
-              }
-              return [fetched, ...prev];
-            });
-            selectConversation(fetched);
-          }
-        } catch {
-          fetchConversations();
-        }
-      }
     },
-    [conversations, selectConversation, fetchConversations, navigate]
+    [navigate]
   );
 
   // 4. Socket Listeners for Real-Time Synchronization
   useEffect(() => {
     if (!socket || !user) return;
+
+    const handleConnect = () => {
+      const id = activeConversationRef.current?._id;
+      if (id) {
+        joinConversation(id);
+        fetchMessages(id);
+      }
+      fetchConversations();
+    };
+    const handleDisconnect = () => setTypingUsers({});
 
     const handleReceiveMessage = ({ conversationId, message, conversation }) => {
       const isCurrentChat = activeConversationRef.current?._id === conversationId;
@@ -412,7 +386,7 @@ export const ChatProvider = ({ children }) => {
       setConversations((prev) => {
         const index = prev.findIndex((c) => c._id === conversationId);
         if (index === -1) {
-          fetchConversations(false);
+          fetchConversations();
           return prev;
         }
 
@@ -488,7 +462,7 @@ export const ChatProvider = ({ children }) => {
         })
       );
 
-      fetchConversations(false);
+      fetchConversations();
     };
 
     const handleUserTyping = ({ conversationId, user: typingUser }) => {
@@ -538,7 +512,7 @@ export const ChatProvider = ({ children }) => {
     };
 
     const handleConversationUpdated = () => {
-      fetchConversations(false);
+      fetchConversations();
     };
 
     const handleGroupMemberRemoved = ({ conversationId, memberId, conversation: updatedConv }) => {
@@ -547,8 +521,7 @@ export const ChatProvider = ({ children }) => {
 
       if (memberIdStr === currentUserIdStr) {
         if (activeConversationRef.current?._id === conversationId) {
-          setActiveConversation(null);
-          setMessages([]);
+          selectConversation(null);
         }
         setConversations((prev) => prev.filter((c) => c._id !== conversationId));
       } else {
@@ -561,13 +534,13 @@ export const ChatProvider = ({ children }) => {
             fetchMessages(conversationId);
           }
         } else {
-          fetchConversations(false);
+          fetchConversations();
         }
       }
     };
 
     const handleGroupMemberAdded = ({ conversationId, conversation: updatedConv }) => {
-      fetchConversations(false);
+      fetchConversations();
       if (activeConversationRef.current?._id === conversationId && updatedConv) {
         setActiveConversation((prev) => (prev ? { ...prev, ...updatedConv } : prev));
         fetchMessages(conversationId);
@@ -634,6 +607,8 @@ export const ChatProvider = ({ children }) => {
       }
     };
 
+    socket.on(SOCKET_EVENTS.CONNECT, handleConnect);
+    socket.on(SOCKET_EVENTS.DISCONNECT, handleDisconnect);
     socket.on(SOCKET_EVENTS.RECEIVE_MESSAGE, handleReceiveMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_EDITED, handleMessageEdited);
     socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
@@ -646,6 +621,8 @@ export const ChatProvider = ({ children }) => {
     socket.on(SOCKET_EVENTS.USER_STATUS_CHANGE, handleUserStatusChange);
 
     return () => {
+      socket.off(SOCKET_EVENTS.CONNECT, handleConnect);
+      socket.off(SOCKET_EVENTS.DISCONNECT, handleDisconnect);
       socket.off(SOCKET_EVENTS.RECEIVE_MESSAGE, handleReceiveMessage);
       socket.off(SOCKET_EVENTS.MESSAGE_EDITED, handleMessageEdited);
       socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
@@ -657,7 +634,7 @@ export const ChatProvider = ({ children }) => {
       socket.off(SOCKET_EVENTS.GROUP_MEMBER_ADDED, handleGroupMemberAdded);
       socket.off(SOCKET_EVENTS.USER_STATUS_CHANGE, handleUserStatusChange);
     };
-  }, [socket, user, emitMarkAsRead, fetchConversations, fetchMessages, playSound]);
+  }, [socket, user, emitMarkAsRead, fetchConversations, fetchMessages, playSound, selectConversation, joinConversation]);
 
   const updateConversationMute = useCallback(async (conversationId, muted) => {
     const result = await conversationApi.updateNotificationSettings(conversationId, muted);
@@ -712,7 +689,9 @@ export const ChatProvider = ({ children }) => {
       const confirmedMessage = res.data?.message;
 
       if (confirmedMessage) {
+        const stillActive = activeConversationRef.current?._id === activeConversation._id;
         setMessages((prev) => {
+          if (!stillActive) return prev;
           const idx = prev.findIndex((m) => m.tempId === tempId || m._id === tempId);
           if (idx !== -1) {
             const next = [...prev];
@@ -757,7 +736,7 @@ export const ChatProvider = ({ children }) => {
           prev.map((m) => (m._id === messageId ? { ...m, ...updatedMessage } : m))
         );
       }
-      setEditingMessage(null);
+      setEditingMessage(current => current?._id === messageId ? null : current);
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
@@ -771,6 +750,10 @@ export const ChatProvider = ({ children }) => {
     try {
       await messageApi.deleteMessage(activeConversation._id, messageId, 'me');
 
+      if (activeConversationRef.current?._id !== activeConversation._id) {
+        fetchConversations();
+        return { success: true };
+      }
       setMessages((prev) => {
         const remainingMessages = prev.filter((m) => m._id !== messageId);
         setConversations((prevConvs) =>
@@ -792,7 +775,7 @@ export const ChatProvider = ({ children }) => {
         return remainingMessages;
       });
 
-      fetchConversations(false);
+      fetchConversations();
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
@@ -837,7 +820,7 @@ export const ChatProvider = ({ children }) => {
         })
       );
 
-      fetchConversations(false);
+      fetchConversations();
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
@@ -845,11 +828,11 @@ export const ChatProvider = ({ children }) => {
   };
 
   // 9. Get Message Info
-  const getMessageInfo = async (messageId) => {
+  const getMessageInfo = useCallback(async (messageId) => {
     if (!activeConversation || !messageId) return null;
     const res = await messageApi.getMessageInfo(activeConversation._id, messageId);
     return res?.data || res;
-  };
+  }, [activeConversation]);
 
   // 10. Direct chat creation helper
   const createDirectChat = async (recipientId) => {
@@ -879,6 +862,7 @@ export const ChatProvider = ({ children }) => {
       if (conv) {
         await fetchConversations();
         selectConversation(conv);
+        navigate(`/chat/${conv._id}`);
         return { success: true, conversation: conv };
       }
     } catch (err) {
@@ -892,7 +876,7 @@ export const ChatProvider = ({ children }) => {
       const res = await conversationApi.updateGroup(groupId, data);
       const conv = res.data?.conversation;
       if (conv) {
-        setActiveConversation(conv);
+        if (activeConversationRef.current?._id === groupId) setActiveConversation(conv);
         fetchConversations();
         return { success: true, conversation: conv };
       }
@@ -907,7 +891,7 @@ export const ChatProvider = ({ children }) => {
       const res = await conversationApi.addGroupMembers(groupId, memberIds);
       const conv = res.data?.conversation;
       if (conv) {
-        setActiveConversation(conv);
+        if (activeConversationRef.current?._id === groupId) setActiveConversation(conv);
         fetchConversations();
         fetchMessages(groupId);
         return { success: true, conversation: conv };
@@ -927,10 +911,10 @@ export const ChatProvider = ({ children }) => {
           setActiveConversation(conv);
           fetchMessages(groupId);
         }
-        fetchConversations(false);
+        fetchConversations();
         return { success: true, conversation: conv };
       }
-      fetchConversations(false);
+      fetchConversations();
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
@@ -942,11 +926,10 @@ export const ChatProvider = ({ children }) => {
     try {
       await conversationApi.leaveGroup(groupId);
       if (activeConversationRef.current?._id === groupId) {
-        setActiveConversation(null);
-        setMessages([]);
+        selectConversation(null);
       }
       setConversations((prev) => prev.filter((c) => c._id !== groupId));
-      fetchConversations(false);
+      fetchConversations();
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
@@ -963,6 +946,11 @@ export const ChatProvider = ({ children }) => {
         updateConversationMute,
         loadingConversations,
         loadingMessages,
+        hasOlder,
+        loadingOlder,
+        historyError,
+        loadOlder: () => fetchMessages(activeConversation?._id, true),
+        retryHistory: () => fetchMessages(activeConversation?._id, historyError === 'older'),
         typingUsers,
         activeFilter,
         editingMessage,
@@ -991,5 +979,3 @@ export const ChatProvider = ({ children }) => {
     </ChatContext.Provider>
   );
 };
-
-export default ChatContext;

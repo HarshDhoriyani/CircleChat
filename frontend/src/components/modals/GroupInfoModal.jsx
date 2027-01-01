@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Users, Shield, UserMinus, UserPlus, LogOut, Edit3, Check, X, AlertCircle } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
@@ -8,19 +8,23 @@ import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
 import { useChat } from '../../hooks/useChat';
 import { userApi } from '../../api/userApi';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { UserProfileModal } from './UserProfileModal';
 
-export const GroupInfoModal = ({ isOpen, onClose, conversation }) => {
+export const GroupInfoModal = (props) => (
+  props.isOpen ? <GroupInfoModalContent key={props.conversation?._id} {...props} /> : null
+);
+
+const GroupInfoModalContent = ({ isOpen, onClose, conversation }) => {
   const { user } = useAuth();
   const { isUserOnline } = useSocket();
   const { updateGroupChat, addMembersToGroup, removeMemberFromGroup, leaveGroupChat } = useChat();
   const { addToast } = useToast();
 
   const [isEditing, setIsEditing] = useState(false);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [name, setName] = useState(conversation?.name || '');
+  const [description, setDescription] = useState(conversation?.description || '');
   const [isAddingMembers, setIsAddingMembers] = useState(false);
   const [availableUsers, setAvailableUsers] = useState([]);
   const [selectedToAdd, setSelectedToAdd] = useState([]);
@@ -37,16 +41,6 @@ export const GroupInfoModal = ({ isOpen, onClose, conversation }) => {
     loading: false,
   });
 
-  useEffect(() => {
-    if (conversation) {
-      setName(conversation.name || '');
-      setDescription(conversation.description || '');
-      setIsEditing(false);
-      setIsAddingMembers(false);
-      setSelectedToAdd([]);
-      setError('');
-    }
-  }, [conversation, isOpen]);
 
   if (!conversation) return null;
 

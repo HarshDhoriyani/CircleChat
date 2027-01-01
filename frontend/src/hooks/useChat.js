@@ -1,5 +1,6 @@
-import { useContext } from 'react';
-import { ChatContext } from '../context/ChatContext';
+import { createContext, useContext } from 'react';
+
+export const ChatContext = createContext(null);
 
 export const useChat = () => {
   const context = useContext(ChatContext);

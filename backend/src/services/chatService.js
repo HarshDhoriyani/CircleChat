@@ -395,7 +395,7 @@ export const chatService = {
   /**
    * Retrieves paginated messages for a conversation
    */
-  async getConversationMessages(conversationId, userId, { page = 1, limit = 50 }) {
+  async getConversationMessages(conversationId, userId, { page = 1, limit = 50, before }) {
     await this.verifyMembership(conversationId, userId);
 
     const parsedPage = Number.parseInt(page, 10);
@@ -412,10 +412,20 @@ export const chatService = {
       deletedFor: { $ne: userId },
     };
 
+    if (before !== undefined) {
+      const match = typeof before === 'string' && /^(\d{1,13}):([a-f0-9]{24})$/i.exec(before);
+      if (!match) throw ApiError.badRequest('Invalid history cursor');
+      const date = new Date(Number(match[1]));
+      filter.$or = [
+        { createdAt: { $lt: date } },
+        { createdAt: date, _id: { $lt: match[2] } },
+      ];
+    }
+
     const [messagesDesc, totalCount] = await Promise.all([
       Message.find(filter)
         .populate('sender', 'name username email avatar status')
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(parsedLimit),
       Message.countDocuments(filter),

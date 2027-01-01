@@ -34,11 +34,25 @@ export const handleChatEvents = (io, socket) => {
   /**
    * Client joins a conversation room: 'conv:<conversationId>'
    */
+  const typingRooms = new Set();
+  const stopTyping = conversationId => {
+    if (!typingRooms.delete(conversationId)) return;
+    socket.to(`conv:${conversationId}`).emit(SOCKET_EVENTS.USER_STOP_TYPING, {
+      conversationId,
+      user: { _id: user._id, name: user.name, username: user.username },
+    });
+  };
+  socket.on('disconnecting', () => typingRooms.forEach(stopTyping));
+
+  const pendingJoins = new Map();
   socket.on(SOCKET_EVENTS.JOIN_CONVERSATION, async ({ conversationId }) => {
     if (!conversationId) return;
 
+    const token = Symbol();
+    pendingJoins.set(conversationId, token);
     try {
       const conv = await requireMembership(conversationId);
+      if (pendingJoins.get(conversationId) !== token || !socket.connected) return;
 
       if (!conv) {
         return emitUnauthorized(conversationId);
@@ -49,6 +63,8 @@ export const handleChatEvents = (io, socket) => {
       logger.debug(`Socket ${socket.id} (${user.name}) joined room: ${roomName}`);
     } catch (err) {
       logger.error(`Error joining room: ${err.message}`);
+    } finally {
+      if (pendingJoins.get(conversationId) === token) pendingJoins.delete(conversationId);
     }
   });
 
@@ -58,6 +74,8 @@ export const handleChatEvents = (io, socket) => {
   socket.on(SOCKET_EVENTS.LEAVE_CONVERSATION, ({ conversationId }) => {
     if (!conversationId) return;
     const roomName = `conv:${conversationId}`;
+    pendingJoins.delete(conversationId);
+    stopTyping(conversationId);
     socket.leave(roomName);
     logger.debug(`Socket ${socket.id} left room: ${roomName}`);
   });
@@ -102,6 +120,7 @@ export const handleChatEvents = (io, socket) => {
 
     const roomName = `conv:${conversationId}`;
 
+    typingRooms.add(conversationId);
     socket.to(roomName).emit(SOCKET_EVENTS.USER_TYPING, {
       conversationId,
       user: {
@@ -118,16 +137,7 @@ export const handleChatEvents = (io, socket) => {
     if (!conv) return emitUnauthorized(conversationId);
     if (!isJoinedToConversation(conversationId)) return;
 
-    const roomName = `conv:${conversationId}`;
-
-    socket.to(roomName).emit(SOCKET_EVENTS.USER_STOP_TYPING, {
-      conversationId,
-      user: {
-        _id: user._id,
-        name: user.name,
-        username: user.username,
-      },
-    });
+    stopTyping(conversationId);
   });
 
   /**

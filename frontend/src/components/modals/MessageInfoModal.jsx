@@ -14,23 +14,20 @@ import { Button } from '../common/Button';
 import { useChat } from '../../hooks/useChat';
 import { formatFullDateTime } from '../../utils/dateUtils';
 
-export const MessageInfoModal = ({ isOpen, onClose, message }) => {
+export const MessageInfoModal = (props) => (
+  props.isOpen ? <MessageInfoModalContent key={props.message?._id} {...props} /> : null
+);
+
+const MessageInfoModalContent = ({ isOpen, onClose, message }) => {
   const { getMessageInfo } = useChat();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [infoData, setInfoData] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!isOpen || !message?._id) {
-      setInfoData(null);
-      setError('');
-      return;
-    }
-
+    if (!message?._id) return;
     const fetchInfo = async () => {
-      setLoading(true);
-      setError('');
       try {
         const res = await getMessageInfo(message._id);
         const data = res?.data || res;
@@ -44,7 +41,7 @@ export const MessageInfoModal = ({ isOpen, onClose, message }) => {
     };
 
     fetchInfo();
-  }, [isOpen, message?._id, getMessageInfo]);
+  }, [message?._id, getMessageInfo]);
 
   if (!message) return null;
 

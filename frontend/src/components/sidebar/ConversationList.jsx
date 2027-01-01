@@ -26,19 +26,14 @@ export const ConversationList = ({ onOpenCreateGroup, onStartDirectChat, onSelec
 
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery, 250);
-  const [searchedUsers, setSearchedUsers] = useState([]);
-  const [loadingSearch, setLoadingSearch] = useState(false);
+  const [results, setResults] = useState(null);
+  const loadingSearch = !!debouncedSearch.trim() && results?.query !== debouncedSearch;
+  const searchedUsers = loadingSearch || !debouncedSearch.trim() ? [] : results?.users || [];
 
-  // Search users API when query is typed
   useEffect(() => {
-    if (!debouncedSearch.trim()) {
-      setSearchedUsers([]);
-      setLoadingSearch(false);
-      return;
-    }
-
+    if (!debouncedSearch.trim()) return;
+    let cancelled = false;
     const performSearch = async () => {
-      setLoadingSearch(true);
       try {
         const res = await userApi.searchUsers(debouncedSearch);
         const raw = res.data?.users || [];
@@ -51,15 +46,15 @@ export const ConversationList = ({ onOpenCreateGroup, onStartDirectChat, onSelec
             map.set(String(u._id), u);
           }
         });
-        setSearchedUsers(Array.from(map.values()));
+        if (!cancelled) setResults({ query: debouncedSearch, users: Array.from(map.values()) });
       } catch (err) {
         console.warn('Search failed:', err.message);
-      } finally {
-        setLoadingSearch(false);
+        if (!cancelled) setResults({ query: debouncedSearch, users: [] });
       }
     };
 
     performSearch();
+    return () => { cancelled = true; };
   }, [debouncedSearch, user]);
 
   // Filter conversations

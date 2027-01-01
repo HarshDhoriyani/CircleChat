@@ -1,44 +1,37 @@
-import React, { createContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from '../hooks/useAuth';
 import { SOCKET_EVENTS } from '../utils/constants';
 
-export const SocketContext = createContext(null);
+import { SocketContext } from '../hooks/useSocket';
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
 
 export const SocketProvider = ({ children }) => {
-  const { user, clearAuthSession } = useAuth();
-  const [socket, setSocket] = useState(null);
+  const { user } = useAuth();
+  return <SocketSession key={user?._id} authenticated={!!user}>{children}</SocketSession>;
+};
+
+const SocketSession = ({ authenticated, children }) => {
+  const { clearAuthSession } = useAuth();
+  const [socket] = useState(() => authenticated ? io(SOCKET_URL, {
+    autoConnect: false,
+    forceNew: true,
+    withCredentials: true,
+    reconnectionDelay: 1000,
+    transports: ['websocket', 'polling'],
+  }) : null);
   const [isConnected, setIsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState(new Set());
   const socketRef = useRef(null);
 
   useEffect(() => {
-    if (!user) {
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-        setSocket(null);
-        setIsConnected(false);
-        setOnlineUserIds(new Set());
-      }
-      return;
-    }
-
-    // Authenticate the Socket.IO handshake using the HttpOnly cookie.
-    const newSocket = io(SOCKET_URL, {
-      withCredentials: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000,
-      transports: ['websocket', 'polling'],
-    });
-
-    socketRef.current = newSocket;
-    setSocket(newSocket);
+    if (!socket) return;
+    const newSocket = socket;
+    socketRef.current = socket;
 
     newSocket.on(SOCKET_EVENTS.CONNECT, () => {
-      console.log('⚡ Socket connected to AetherChat real-time gateway:', newSocket.id);
+      console.log('⚡ Socket connected to CircleChat real-time gateway:', newSocket.id);
       setIsConnected(true);
     });
 
@@ -96,11 +89,13 @@ export const SocketProvider = ({ children }) => {
       });
     });
 
+    newSocket.connect();
     return () => {
+      newSocket.removeAllListeners();
       newSocket.disconnect();
       socketRef.current = null;
     };
-  }, [user, clearAuthSession]);
+  }, [socket, clearAuthSession]);
 
   // Emitters
   const joinConversation = useCallback((conversationId) => {
@@ -163,5 +158,3 @@ export const SocketProvider = ({ children }) => {
     </SocketContext.Provider>
   );
 };
-
-export default SocketContext;

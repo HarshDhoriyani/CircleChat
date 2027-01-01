@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Home, MessageSquare, Sparkles } from 'lucide-react';
+import { Home, MessageSquare } from 'lucide-react';
 import { Button } from '../components/common/Button';
 
 export const NotFoundPage = () => {

@@ -5,7 +5,7 @@ import { Avatar } from '../common/Avatar';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { useSoundEffects } from '../../hooks/useSoundEffects';
-import { useConfirm } from '../../context/ConfirmContext';
+import { useConfirm } from '../../hooks/useConfirm';
 import { ProfileModal } from '../modals/ProfileModal';
 
 export const SidebarHeader = ({ onStartDirectChat, onOpenCreateGroup }) => {

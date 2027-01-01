@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useLayoutEffect } from 'react';
 import { MessageItem } from './MessageItem';
 import { MessageContextMenu } from './MessageContextMenu';
 import { MessageInfoModal } from '../modals/MessageInfoModal';
@@ -7,10 +7,10 @@ import { TypingIndicator } from './TypingIndicator';
 import { getDateSeparatorLabel } from '../../utils/dateUtils';
 import { useAuth } from '../../hooks/useAuth';
 import { useChat } from '../../hooks/useChat';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 import { Loader2, Sparkles } from 'lucide-react';
 import { CONVERSATION_TYPES } from '../../utils/constants';
-import { useConfirm } from '../../context/ConfirmContext';
+import { useConfirm } from '../../hooks/useConfirm';
 
 export const MessageList = ({
   messages = [],
@@ -21,11 +21,11 @@ export const MessageList = ({
   activeMatchId = null,
 }) => {
   const { user } = useAuth();
-  const { deleteMessageForMe, deleteMessageForEveryone, setEditingMessage } = useChat();
+  const { hasOlder, loadingOlder, historyError, loadOlder, retryHistory,
+    deleteMessageForMe, deleteMessageForEveryone, setEditingMessage } = useChat();
   const { addToast } = useToast();
   const { confirm } = useConfirm();
 
-  const messagesEndRef = useRef(null);
   const containerRef = useRef(null);
 
   // Context Menu State
@@ -61,23 +61,36 @@ export const MessageList = ({
     return list;
   }, [messages]);
 
-  // Auto-scroll to bottom (only when not actively searching)
-  const scrollToBottom = useCallback(
-    (behavior = 'smooth') => {
-      if (!searchQuery.trim() && !activeMatchId) {
-        messagesEndRef.current?.scrollIntoView({ behavior });
-      }
-    },
-    [searchQuery, activeMatchId]
-  );
+  const anchor = useRef(null);
+  const followLatest = useRef(true);
+  const latest = uniqueMessages.at(-1)?._id;
+  const first = uniqueMessages[0]?._id;
 
-  useEffect(() => {
-    scrollToBottom('auto');
-  }, [conversation?._id, scrollToBottom]);
+  const rememberPosition = (el) => {
+    const row = el.querySelector('[id^="msg-"]');
+    if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+  };
 
-  useEffect(() => {
-    scrollToBottom('smooth');
-  }, [uniqueMessages.length, typingUsers.length, scrollToBottom]);
+  const handleScroll = ({ currentTarget: el }) => {
+    followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+    if (loadingOlder) rememberPosition(el);
+    if (el.scrollTop <= 80 && hasOlder && !loadingOlder && !historyError) {
+      rememberPosition(el);
+      loadOlder();
+    }
+  };
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el || loadingOlder) return;
+    const saved = anchor.current;
+    anchor.current = null;
+    if (saved && el.contains(saved.row)) {
+      el.scrollTop += saved.row.getBoundingClientRect().top - saved.top;
+    } else if (followLatest.current && !searchQuery.trim() && !activeMatchId) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [first, latest, loadingOlder, loading, typingUsers.length, searchQuery, activeMatchId]);
 
   // When activeMatchId changes, smoothly center the matching message
   useEffect(() => {
@@ -153,6 +166,25 @@ export const MessageList = ({
     );
   }
 
+  const historyControl = (hasOlder || historyError || loadingOlder) && (
+    <button
+      type="button"
+      className="block mx-auto py-2 text-xs font-medium text-brand-600 dark:text-brand-400"
+      disabled={loadingOlder}
+      onClick={() => {
+        if (containerRef.current) rememberPosition(containerRef.current);
+        if (historyError) retryHistory();
+        else loadOlder();
+      }}
+    >
+      {loadingOlder ? 'Loading earlier messages…' : historyError ? 'Could not load messages. Retry' : 'Load earlier messages'}
+    </button>
+  );
+
+  if (!uniqueMessages.length && historyError) {
+    return <div className="flex-1 flex items-center">{historyControl}</div>;
+  }
+
   if (uniqueMessages.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-slate-50 dark:bg-dark-400 relative overflow-hidden select-none">
@@ -180,8 +212,10 @@ export const MessageList = ({
   return (
     <div
       ref={containerRef}
+      onScroll={handleScroll}
       className="flex-1 overflow-y-auto px-2 sm:px-4 md:px-6 py-4 space-y-2 bg-slate-50 dark:bg-dark-400 text-slate-900 dark:text-slate-100 transition-colors duration-200"
     >
+      {historyControl}
       {uniqueMessages.map((msg, idx) => {
         const currentDateLabel = getDateSeparatorLabel(msg.createdAt);
         const showDateSeparator = currentDateLabel !== lastDateLabel;
@@ -224,8 +258,6 @@ export const MessageList = ({
 
       {/* Typing indicator */}
       <TypingIndicator typingUsers={typingUsers} />
-
-      <div ref={messagesEndRef} />
 
       {/* Floating Right-Click Context Menu */}
       {contextMenu.visible && (
