@@ -125,7 +125,7 @@ const messageSchema = new mongoose.Schema(
 );
 
 // Compound index for paginated message retrieval within a conversation
-messageSchema.index({ conversationId: 1, createdAt: -1 });
+messageSchema.index({ conversationId: 1, createdAt: -1, _id: -1 });
 
 export const Message = mongoose.model('Message', messageSchema);
 export default Message;

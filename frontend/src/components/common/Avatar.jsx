@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Users } from 'lucide-react';
 
 const sizeMap = {
@@ -30,12 +30,8 @@ export const Avatar = ({
   showStatus = true,
   onClick,
 }) => {
-  const [imgError, setImgError] = useState(false);
-
-  // Reset imgError whenever the avatar image source changes
-  useEffect(() => {
-    setImgError(false);
-  }, [src]);
+  const [failedSrc, setFailedSrc] = useState(null);
+  const imgError = failedSrc === src;
 
   const getInitials = (n) => {
     if (!n) return 'U';
@@ -111,7 +107,7 @@ export const Avatar = ({
           <img
             src={src}
             alt={name}
-            onError={() => setImgError(true)}
+            onError={() => setFailedSrc(src)}
             className="w-full h-full object-cover"
             loading="lazy"
           />

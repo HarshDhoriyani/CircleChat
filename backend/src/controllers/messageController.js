@@ -11,6 +11,7 @@ export const getConversationMessages = asyncHandler(async (req, res) => {
   const { page = 1, limit = 50 } = req.query;
 
   const result = await chatService.getConversationMessages(conversationId, req.user._id, {
+    before: req.query.before,
     page,
     limit,
   });

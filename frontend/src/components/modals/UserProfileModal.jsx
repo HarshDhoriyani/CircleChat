@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   Calendar,
@@ -18,13 +18,17 @@ import { Badge } from '../common/Badge';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
 import { useChat } from '../../hooks/useChat';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 import { userApi } from '../../api/userApi';
 import { formatLastSeen, formatFullDateTime } from '../../utils/dateUtils';
 import { format } from 'date-fns';
 import { SOCKET_EVENTS, USER_STATUS } from '../../utils/constants';
 
-export const UserProfileModal = ({
+export const UserProfileModal = (props) => (
+  props.isOpen ? <UserProfileModalContent key={props.user?._id ?? props.userId} {...props} /> : null
+);
+
+const UserProfileModalContent = ({
   isOpen,
   onClose,
   user: initialUser,
@@ -37,8 +41,8 @@ export const UserProfileModal = ({
   const { createDirectChat, selectConversation, activeConversation } = useChat();
   const { addToast } = useToast();
 
-  const [profile, setProfile] = useState(initialUser || null);
-  const [loading, setLoading] = useState(false);
+  const [details, setProfile] = useState(initialUser || null);
+  const [loading, setLoading] = useState(true);
   const [copiedField, setCopiedField] = useState(null);
   const [startingChat, setStartingChat] = useState(false);
 
@@ -49,43 +53,28 @@ export const UserProfileModal = ({
     String(targetUserId) === String(currentUser?._id || currentUser?.id);
 
   // Synchronize and fetch fresh user profile data whenever modal opens
-  const fetchProfile = useCallback(async () => {
-    if (!targetUserId) return;
-    setLoading(true);
-    try {
-      const res = await userApi.getUserById(targetUserId);
-      if (res?.data?.user) {
-        setProfile((prev) => ({
-          ...prev,
-          ...res.data.user,
-        }));
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchProfile() {
+      try {
+        const res = await userApi.getUserById(targetUserId);
+        if (!cancelled && res?.data?.user) {
+          setProfile((prev) => ({
+            ...prev,
+            ...res.data.user,
+          }));
+        }
+      } catch (err) {
+        console.warn('Failed to load full user profile:', err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch (err) {
-      console.warn('Failed to load full user profile:', err.message);
-    } finally {
-      setLoading(false);
     }
+    if (targetUserId) fetchProfile();
+    return () => { cancelled = true; };
   }, [targetUserId]);
 
-  useEffect(() => {
-    if (isOpen) {
-      setProfile(initialUser || null);
-      fetchProfile();
-    } else {
-      setCopiedField(null);
-      setStartingChat(false);
-    }
-  }, [isOpen, initialUser, fetchProfile]);
-
-  // Keep synced if viewing self and current user updates
-  useEffect(() => {
-    if (isOpen && isSelf && currentUser) {
-      setProfile((prev) => ({
-        ...prev,
-        ...currentUser,
-      }));
-    }
-  }, [isOpen, isSelf, currentUser]);
+  const profile = isSelf ? { ...details, ...currentUser } : details;
 
   // Real-time listener for live status and custom status updates
   useEffect(() => {

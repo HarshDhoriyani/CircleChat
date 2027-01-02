@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { User, Check, AlertCircle, Bell, AtSign, Clock } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { Avatar } from '../common/Avatar';
 import { useAuth } from '../../hooks/useAuth';
-import { useToast } from '../common/Toast';
+import { useToast } from '../../hooks/useToast';
 import { DEFAULT_AVATARS, USER_STATUS } from '../../utils/constants';
 
 const DEFAULT_NOTIFICATION_PREFERENCES = {
@@ -23,7 +23,11 @@ const getNotificationPreferences = (preferences) => ({
   },
 });
 
-export const ProfileModal = ({ isOpen, onClose }) => {
+export const ProfileModal = (props) => (
+  props.isOpen ? <ProfileModalContent {...props} /> : null
+);
+
+const ProfileModalContent = ({ isOpen, onClose }) => {
   const { user, updateProfile } = useAuth();
   const { addToast } = useToast();
 
@@ -43,22 +47,6 @@ export const ProfileModal = ({ isOpen, onClose }) => {
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-
-  // Synchronize state whenever modal is opened
-  useEffect(() => {
-    if (isOpen && user) {
-      setName(user.name || '');
-      setCustomStatus(user.customStatus || '');
-      setAvatar(user.avatar || DEFAULT_AVATARS[0]);
-      setStatus(
-        user.presencePreference ||
-        (user.status && user.status !== 'offline' ? user.status : USER_STATUS.ONLINE) ||
-        USER_STATUS.ONLINE
-      );
-      setNotificationPreferences(getNotificationPreferences(user.notificationPreferences));
-      setError('');
-    }
-  }, [isOpen, user]);
 
   const handleSave = async (e) => {
     e.preventDefault();

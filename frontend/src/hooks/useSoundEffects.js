@@ -2,7 +2,6 @@ import { useState, useCallback } from 'react';
 
 // Global shared AudioContext singleton
 let globalAudioCtx = null;
-let isUnlocked = false;
 
 const getOrCreateAudioContext = (attemptResume = false) => {
   if (typeof window === 'undefined') return null;
@@ -29,7 +28,6 @@ const unlockAudioPipeline = () => {
       ctx
         .resume()
         .then(() => {
-          isUnlocked = true;
           // Prime a silent 1-sample buffer to warm up browser audio engine
           try {
             const buffer = ctx.createBuffer(1, 1, 22050);
@@ -40,8 +38,7 @@ const unlockAudioPipeline = () => {
           } catch {}
         })
         .catch(() => {});
-    } else if (ctx && ctx.state === 'running') {
-      isUnlocked = true;
+
     }
   } catch {}
 };

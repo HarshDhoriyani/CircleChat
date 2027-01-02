@@ -15,7 +15,7 @@ import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
 import { Avatar } from '../components/common/Avatar';
 import { useAuth } from '../hooks/useAuth';
-import { useToast } from '../components/common/Toast';
+import { useToast } from '../hooks/useToast';
 import { DEFAULT_AVATARS } from '../utils/constants';
 
 export const RegisterPage = () => {

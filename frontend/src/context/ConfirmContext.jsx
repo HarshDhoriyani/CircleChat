@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 
-const ConfirmContext = createContext(null);
+import { ConfirmContext } from '../hooks/useConfirm';
 
 export const ConfirmProvider = ({ children }) => {
   const [dialogState, setDialogState] = useState({
@@ -77,13 +77,3 @@ export const ConfirmProvider = ({ children }) => {
     </ConfirmContext.Provider>
   );
 };
-
-export const useConfirm = () => {
-  const context = useContext(ConfirmContext);
-  if (!context) {
-    throw new Error('useConfirm must be used within a ConfirmProvider');
-  }
-  return context;
-};
-
-export default ConfirmContext;

@@ -28,6 +28,7 @@ export const ChatPage = () => {
   const { socket } = useSocket();
   const {
     activeConversation,
+    editingMessage,
     selectConversation,
     selectConversationById,
     messages,
@@ -71,13 +72,6 @@ export const ChatPage = () => {
     }
   }, [user]);
 
-  // Initial load
-  useEffect(() => {
-    if (user) {
-      loadUserDirectory();
-    }
-  }, [user, loadUserDirectory]);
-
   // Real-time synchronization when a new user registers or user status changes
   useEffect(() => {
     if (!socket || !user) return;
@@ -117,20 +111,8 @@ export const ChatPage = () => {
     };
   }, [socket, user]);
 
-  // Synchronize allUsers if current user profile updates
-  useEffect(() => {
-    if (!user?._id) return;
-    setAllUsers((prev) =>
-      prev.map((u) => {
-        if (String(u._id) === String(user._id)) {
-          return { ...u, ...user };
-        }
-        return u;
-      })
-    );
-  }, [user]);
-
-  const [inChatSearchQuery, setInChatSearchQuery] = useState('');
+  const [search, setSearch] = useState(null);
+  const inChatSearchQuery = search?.id === activeConversation?._id ? search?.query || '' : '';
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
 
   // Compute matching message IDs in the active conversation
@@ -141,16 +123,10 @@ export const ChatPage = () => {
       .map((m) => m._id || m.tempId);
   }, [messages, inChatSearchQuery]);
 
-  // Adjust active match index whenever query or matches change
-  useEffect(() => {
+  const setInChatSearchQuery = (query) => {
+    setSearch({ id: activeConversation?._id, query });
     setActiveMatchIndex(0);
-  }, [inChatSearchQuery]);
-
-  // Reset in-chat search query when active conversation changes
-  useEffect(() => {
-    setInChatSearchQuery('');
-    setActiveMatchIndex(0);
-  }, [activeConversation?._id]);
+  };
 
   const handleNextMatch = () => {
     if (matchingMessageIds.length === 0) return;
@@ -166,12 +142,8 @@ export const ChatPage = () => {
 
   // Synchronize route param :id with active conversation
   useEffect(() => {
-    if (routeConvId) {
-      if (activeConversation?._id !== routeConvId) {
-        selectConversationById?.(routeConvId);
-      }
-    }
-  }, [routeConvId, activeConversation?._id, selectConversationById]);
+    selectConversationById(routeConvId);
+  }, [routeConvId, selectConversationById]);
 
   const handleSelectConversation = (conv) => {
     if (!conv) {
@@ -187,10 +159,9 @@ export const ChatPage = () => {
     async (convId) => {
       if (!convId) return;
       const targetId = convId.toString();
-      navigate(`/chat/${targetId}`);
       await openNotificationChat(targetId);
     },
-    [navigate, openNotificationChat]
+    [openNotificationChat]
   );
 
   // Load teammates for direct chat picker
@@ -263,6 +234,7 @@ export const ChatPage = () => {
           {activeConversation ? (
             <>
               <ChatHeader
+                key={"header-" + activeConversation._id}
                 conversation={activeConversation}
                 unreadMessageIds={unreadMessageIds}
                 onBack={() => handleSelectConversation(null)}
@@ -275,6 +247,7 @@ export const ChatPage = () => {
               />
 
               <MessageList
+                key={activeConversation._id}
                 messages={messages}
                 loading={loadingMessages}
                 conversation={activeConversation}
@@ -284,7 +257,7 @@ export const ChatPage = () => {
               />
 
               <MessageInput
-                key={activeConversation._id}
+                key={"input-" + activeConversation._id + (editingMessage?._id || '')}
                 conversationId={activeConversation._id}
                 onSendMessage={sendMessage}
               />

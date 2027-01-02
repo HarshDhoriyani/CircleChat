@@ -14,7 +14,7 @@ import {
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
 import { useAuth } from '../hooks/useAuth';
-import { useToast } from '../components/common/Toast';
+import { useToast } from '../hooks/useToast';
 
 export const LoginPage = () => {
   const navigate = useNavigate();
@@ -25,15 +25,10 @@ export const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [sessionNotice, setSessionNotice] = useState('');
-
+  const [sessionNotice] = useState(() => localStorage.getItem('session_terminated_notice'));
   useEffect(() => {
-    const notice = localStorage.getItem('session_terminated_notice');
-    if (notice) {
-      setSessionNotice(notice);
-      localStorage.removeItem('session_terminated_notice');
-    }
-  }, []);
+    if (sessionNotice) localStorage.removeItem('session_terminated_notice');
+  }, [sessionNotice]);
 
   // If already logged in, redirect to /chat
   useEffect(() => {

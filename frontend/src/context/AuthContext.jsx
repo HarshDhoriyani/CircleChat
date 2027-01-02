@@ -1,7 +1,7 @@
-import React, { createContext, useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { authApi } from '../api/authApi';
 
-export const AuthContext = createContext(null);
+import { AuthContext } from '../hooks/useAuth';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -16,38 +16,41 @@ export const AuthProvider = ({ children }) => {
     setAuthError(null);
   };
 
-  const clearAuthSession = () => {
+  const clearAuthSession = useCallback(() => {
     localStorage.removeItem('aether_user');
     setUser(null);
-  };
-
-  // Verify auth session on initial load
-  const checkAuth = useCallback(async () => {
-    try {
-      const res = await authApi.getMe();
-      if (res?.data?.user) {
-        setUser(res.data.user);
-        localStorage.setItem('aether_user', JSON.stringify(res.data.user));
-      } else {
-        clearAuthSession();
-      }
-    } catch (err) {
-      console.warn('Session verification failed:', err.message);
-      clearAuthSession();
-    } finally {
-      setLoading(false);
-    }
   }, []);
 
+  // Verify auth session on initial load
   useEffect(() => {
+    let cancelled = false;
+    async function checkAuth() {
+      try {
+        const res = await authApi.getMe();
+        if (cancelled) return;
+        if (res?.data?.user) {
+          setUser(res.data.user);
+          localStorage.setItem('aether_user', JSON.stringify(res.data.user));
+        } else {
+          clearAuthSession();
+        }
+      } catch (err) {
+        if (cancelled) return;
+        console.warn('Session verification failed:', err.message);
+        clearAuthSession();
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
     checkAuth();
-  }, [checkAuth]);
+    return () => { cancelled = true; };
+  }, [clearAuthSession]);
 
   useEffect(() => {
     const handleUnauthorized = () => clearAuthSession();
     window.addEventListener('circlechat:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('circlechat:unauthorized', handleUnauthorized);
-  }, []);
+  }, [clearAuthSession]);
 
   // Login handler
   const login = async ({ email, password }) => {
